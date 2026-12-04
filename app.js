@@ -13,6 +13,7 @@
     off: {}, stock: {},       // из URL: что скрыто и реальные остатки
     cur: null, curVi: null, curQty: 1,
     method: "pickup",
+    pay: "cash", change: 0,  // 0 — без сдачи
     view: "shop",
   };
 
@@ -299,7 +300,7 @@
   function renderCheckout() {
     var po = pickupOnly();
     if (po) S.method = "pickup";
-    Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function (b) {
+    Array.prototype.forEach.call(document.querySelectorAll("#methodSeg button"), function (b) {
       b.setAttribute("aria-checked", String(b.dataset.m === S.method));
       if (b.dataset.m === "delivery") b.disabled = po;
     });
@@ -313,6 +314,52 @@
     var t = cartTotals();
     $("summary").innerHTML = html + '<div class="sum"><span>Итого</span><span>' + rub(t.t) + "</span></div>";
     $("coErr").textContent = "";
+    renderPay(false);
+  }
+
+  /* ───── оплата: веер купюр / карта ───── */
+  var BILLS = [
+    { v: 100, c1: "#d9c7a0", c2: "#b89b6a" },
+    { v: 200, c1: "#b9d6b0", c2: "#7fae80" },
+    { v: 500, c1: "#cdb7dc", c2: "#9b7fb8" },
+    { v: 1000, c1: "#a9d3cf", c2: "#5fa3a0" },
+    { v: 2000, c1: "#9fbfe6", c2: "#5b86c4" },
+    { v: 5000, c1: "#f0b48a", c2: "#d47a4f" },
+  ];
+  function renderPay(animate) {
+    var total = cartTotals().t;
+    Array.prototype.forEach.call(document.querySelectorAll("#paySeg button"), function (b) {
+      b.setAttribute("aria-checked", String(b.dataset.p === S.pay));
+    });
+    $("payCash").hidden = S.pay !== "cash";
+    $("payCard").hidden = S.pay !== "transfer";
+    if (S.change && S.change < total) S.change = 0;
+    var n = BILLS.length, html = "";
+    BILLS.forEach(function (b, i) {
+      var r = (i - (n - 1) / 2) * 13;
+      html += '<button class="bill" role="radio" data-v="' + b.v + '" aria-checked="' + (S.change === b.v) + '"' +
+        (b.v < total ? " disabled" : "") + ' style="--r:' + r + "deg;--c1:" + b.c1 + ";--c2:" + b.c2 + ";z-index:" + (S.change === b.v ? 20 : i + 1) + '">' +
+        "<small>JUGG SHOP</small><b>" + b.v + "</b><small>рублей</small></button>";
+    });
+    $("fan").innerHTML = html + "";
+    var nc = document.querySelector(".nochange");
+    if (!nc) {
+      nc = document.createElement("button");
+      nc.className = "nochange";
+      nc.setAttribute("role", "radio");
+      nc.textContent = "Без сдачи";
+      $("payCash").insertBefore(nc, $("cashNote"));
+    }
+    nc.setAttribute("aria-checked", String(!S.change));
+    $("cashNote").textContent = S.change ? "Сдача с " + rub(S.change) + " — вернём " + rub(S.change - total) + "."
+      : "Нужна сдача? Выбери купюру, которой будешь платить.";
+    $("jcardSum").textContent = rub(total);
+    if (animate && S.pay === "transfer") {
+      var card = $("jcard");
+      card.classList.remove("show");
+      void card.offsetWidth;
+      card.classList.add("show");
+    }
   }
   function submitOrder() {
     var addr = $("addr").value.trim(), phone = $("phone").value.trim(), comment = $("comment").value.trim();
@@ -336,6 +383,8 @@
       ph: S.method === "delivery" ? phone : "",
       c: comment,
       t: cartTotals().t,
+      p: S.pay === "transfer" ? "t" : "c",
+      ch: S.pay === "cash" ? S.change : 0,
     };
     var data = JSON.stringify(payload);
     if (!inTg) {
@@ -455,7 +504,21 @@
     $("clearBtn").addEventListener("click", function () {
       S.cart = []; saveCart(); renderCart(); syncChrome(); haptic("impact", "medium");
     });
-    document.querySelector(".seg").addEventListener("click", function (e) {
+    $("paySeg").addEventListener("click", function (e) {
+      var b = e.target.closest("button");
+      if (!b || b.dataset.p === S.pay) return;
+      S.pay = b.dataset.p;
+      haptic("select");
+      renderPay(true);
+    });
+    $("payCash").addEventListener("click", function (e) {
+      var b = e.target.closest(".bill, .nochange");
+      if (!b || b.disabled) return;
+      S.change = b.classList.contains("bill") ? parseInt(b.dataset.v, 10) : 0;
+      haptic("impact", "light");
+      renderPay(false);
+    });
+    $("methodSeg").addEventListener("click", function (e) {
       var b = e.target.closest("button");
       if (!b || b.disabled) return;
       S.method = b.dataset.m;
