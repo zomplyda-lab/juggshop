@@ -139,7 +139,7 @@
   function card(p) {
     var tag = tagOf(p);
     return '<button class="card" data-pid="' + p.id + '">' +
-      '<div class="card__img"><img loading="lazy" src="images/' + esc(p.image) + '" alt=""></div>' +
+      '<div class="card__img"><img loading="lazy" src="' + esc(p.image) + '" alt=""></div>' +
       (tag ? '<span class="card__tag">' + esc(tag) + "</span>" : "") +
       '<div class="card__body"><div class="card__name">' + esc(p.name) + "</div>" +
       '<div class="card__meta">' + availList(p).length + " " + plural(availList(p).length, (p.variants_title || "Вкусы")) + "</div>" +
@@ -186,7 +186,7 @@
     var av = availList(p);
     S.curVi = av.length === 1 ? av[0] : null;
     S.curQty = minQty(p);
-    $("pImg").src = "images/" + p.image;
+    $("pImg").src = p.image;
     var cat = S.cats.filter(function (c) { return c.id === p.cat; })[0];
     $("pCat").textContent = cat ? cat.title : "";
     $("pName").textContent = p.name;
@@ -273,7 +273,7 @@
     $("cartList").innerHTML = lines.map(function (l, i) {
       var st = stockOf(l.p.id, l.it.vi);
       var canPlus = st === null || l.it.qty + stepOf(l.p) <= st;
-      return '<div class="line"><img src="images/' + esc(l.p.image) + '" alt="">' +
+      return '<div class="line"><img src="' + esc(l.p.image) + '" alt="">' +
         '<div><div class="line__name">' + esc(l.p.name) + '</div><div class="line__var">' + esc(l.v) + "</div>" +
         '<div class="line__sum chrome">' + rub(l.sum) + "</div></div>" +
         '<div class="step"><button data-ci="' + i + '" data-d="-1" aria-label="Меньше">−</button><output>' + l.it.qty +
