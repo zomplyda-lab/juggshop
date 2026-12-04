@@ -160,12 +160,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 
 /* веер купюр: выбор, с какой купюры сдача */
 .fan{position:relative;height:200px;margin:0 -16px;overflow:hidden}
-.bill{position:absolute;left:50%;top:46px;width:138px;height:72px;margin-left:-69px;border-radius:7px;
+.bill{position:absolute;left:50%;top:46px;width:156px;height:69px;margin-left:-78px;border-radius:5px;overflow:hidden;
   transform-origin:50% 330%;transform:rotate(var(--r)) translateY(0);transition:transform .28s cubic-bezier(.2,.8,.2,1),filter .2s;
   display:flex;flex-direction:column;justify-content:space-between;padding:6px 9px;text-align:left;color:#1b1b1b;
-  background:linear-gradient(115deg,var(--c1),var(--c2));box-shadow:-3px 0 12px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.25)}
-.bill::after{content:"";position:absolute;right:10px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:50%;
-  border:1px dashed rgba(0,0,0,.25)}
+  background-color:var(--c2);background-size:cover;background-position:center;box-shadow:-4px 0 14px rgba(0,0,0,.6)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bill b{font:900 24px/1 var(--display);letter-spacing:-.03em}
 .bill small{font-size:9px;font-weight:600;opacity:.65}
 .bill[aria-checked="true"]{transform:rotate(var(--r)) translateY(-30px);z-index:10;
