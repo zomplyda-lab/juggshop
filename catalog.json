@@ -1,0 +1,1557 @@
+{
+ "categories": [
+  {
+   "id": "liquids",
+   "title": "Жидкости",
+   "emoji": "💧"
+  },
+  {
+   "id": "disposables",
+   "title": "Одноразки",
+   "emoji": "💨"
+  },
+  {
+   "id": "snus",
+   "title": "Снюс",
+   "emoji": "🧊"
+  },
+  {
+   "id": "pods",
+   "title": "Под-системы",
+   "emoji": "🔋"
+  },
+  {
+   "id": "parts",
+   "title": "Расходники",
+   "emoji": "🔧"
+  },
+  {
+   "id": "hookah",
+   "title": "Кальян",
+   "emoji": "🌫"
+  }
+ ],
+ "products": [
+  {
+   "id": "bjorn",
+   "cat": "liquids",
+   "name": "BJORN",
+   "price": 500,
+   "image": "bjorn.jpg",
+   "specs": [
+    "Крепость: 8% и 10%",
+    "Объём: 30 мл"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Киви клубника · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Апельсин маракуйя · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Кола вишня · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Персик со льдом · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Малиновая газировка · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Клубника банан · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Черника мята · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Киви яблоко · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Таежные ягоды · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Ежевика малина · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Вишня Dr Pepper · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Виноградный чупа чупс · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Лесные ягоды с холодком · 8%",
+     "stock": 10
+    },
+    {
+     "name": "Нектарин вишня · 10%",
+     "stock": null
+    },
+    {
+     "name": "Персик с кислинкой · 10%",
+     "stock": null
+    },
+    {
+     "name": "Ананас кокос · 10%",
+     "stock": null
+    },
+    {
+     "name": "Черника брусника · 10%",
+     "stock": null
+    },
+    {
+     "name": "Ежевика с кислинкой · 10%",
+     "stock": null
+    },
+    {
+     "name": "Абрикос груша · 10%",
+     "stock": null
+    },
+    {
+     "name": "Киви алоэ · 10%",
+     "stock": null
+    },
+    {
+     "name": "Малина клюква · 10%",
+     "stock": null
+    },
+    {
+     "name": "Яблочный скитлс · 10%",
+     "stock": null
+    },
+    {
+     "name": "Киви арбуз · 10%",
+     "stock": null
+    },
+    {
+     "name": "Слива лимонад · 10%",
+     "stock": null
+    },
+    {
+     "name": "Клубника с кислинкой · 10%",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "dlta_liq",
+   "cat": "liquids",
+   "name": "D.L.T.A Redbull",
+   "price": 400,
+   "image": "dlta_liq.jpg",
+   "specs": [
+    "Крепость: 5%",
+    "Объём: 30 мл"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "The Peach Edition",
+     "stock": 10
+    },
+    {
+     "name": "The Tropical Edition",
+     "stock": 10
+    },
+    {
+     "name": "The Blue Edition",
+     "stock": 10
+    },
+    {
+     "name": "The Red Edition",
+     "stock": 10
+    },
+    {
+     "name": "The Orange Edition",
+     "stock": 10
+    }
+   ]
+  },
+  {
+   "id": "suicide_liq",
+   "cat": "liquids",
+   "name": "Самоубийца",
+   "price": 500,
+   "image": "suicide_liq.jpg",
+   "specs": [
+    "Крепость: 100 мг",
+    "Объём: 30 мл"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Смородина личи лёд",
+     "stock": 15
+    },
+    {
+     "name": "Нектарин манго арбуз",
+     "stock": 15
+    },
+    {
+     "name": "Мультифрукт",
+     "stock": 15
+    },
+    {
+     "name": "Кола лесные ягоды",
+     "stock": 15
+    },
+    {
+     "name": "Энергетик гранат",
+     "stock": 10
+    },
+    {
+     "name": "Клубника ежевика мята",
+     "stock": 10
+    },
+    {
+     "name": "Земляника малина",
+     "stock": 10
+    }
+   ]
+  },
+  {
+   "id": "monashka",
+   "cat": "liquids",
+   "name": "Монашка Bubble",
+   "price": 450,
+   "image": "monashka.jpg",
+   "specs": [
+    "Крепость: 8%",
+    "Объём: 30 мл"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Земляника черника хубба бубба",
+     "stock": null
+    },
+    {
+     "name": "Кислый земляничный чупа чупс",
+     "stock": null
+    },
+    {
+     "name": "Виноградная жвачка",
+     "stock": null
+    },
+    {
+     "name": "Вишневый тик так",
+     "stock": null
+    },
+    {
+     "name": "Ягодная жвачка",
+     "stock": null
+    },
+    {
+     "name": "Кислый скиттлс черешня",
+     "stock": null
+    },
+    {
+     "name": "Смородиновый холлс",
+     "stock": null
+    },
+    {
+     "name": "Ежевика виноград ментос",
+     "stock": null
+    },
+    {
+     "name": "Жвачка с кислой малиной",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "dota",
+   "cat": "liquids",
+   "name": "DOTA",
+   "price": 450,
+   "image": "dota.jpg",
+   "specs": [
+    "Крепость: 6%",
+    "Объём: 30 мл"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Хубба-бубба со вкусом колы",
+     "stock": 10
+    },
+    {
+     "name": "Морозная фанта виноград",
+     "stock": 10
+    },
+    {
+     "name": "Клубника земляника лёд",
+     "stock": 10
+    },
+    {
+     "name": "Ледяной ежевичный монстр",
+     "stock": 10
+    },
+    {
+     "name": "Сладко-кислая синяя малина айс",
+     "stock": 10
+    },
+    {
+     "name": "Персик-манго лит энерджи",
+     "stock": 10
+    },
+    {
+     "name": "Спрайт черника-малина",
+     "stock": 10
+    },
+    {
+     "name": "Ментос виноград",
+     "stock": 10
+    },
+    {
+     "name": "Кислый вишневый редбулл",
+     "stock": 10
+    }
+   ]
+  },
+  {
+   "id": "rm_liq",
+   "cat": "liquids",
+   "name": "Rick and Morty",
+   "price": 450,
+   "image": "rm_liq.jpg",
+   "specs": [
+    "Крепость: 7%",
+    "Объём: 30 мл",
+    "Единственная оригинальная жижа от Rick & Morty"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Арбузный фреш",
+     "stock": 15
+    },
+    {
+     "name": "Экзотический микс",
+     "stock": 15
+    }
+   ]
+  },
+  {
+   "id": "gump",
+   "cat": "liquids",
+   "name": "GUMP",
+   "price": 450,
+   "image": "gump.jpg",
+   "specs": [
+    "Крепость: 4%",
+    "Объём: 30 мл",
+    "Премиальная жидкость"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Ягодный микс",
+     "stock": null
+    },
+    {
+     "name": "Ледяная кола спелый персик",
+     "stock": null
+    },
+    {
+     "name": "Мохито",
+     "stock": null
+    },
+    {
+     "name": "Смородина малина",
+     "stock": null
+    },
+    {
+     "name": "Бабл гам",
+     "stock": null
+    },
+    {
+     "name": "Фруктовые леденцы",
+     "stock": null
+    },
+    {
+     "name": "Мята",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "loop_liq",
+   "cat": "liquids",
+   "name": "Loop",
+   "price": 450,
+   "image": "loop_liq.jpg",
+   "specs": [
+    "Крепость: 5–6%",
+    "Объём: 30 мл"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Hot Peach",
+     "stock": null
+    },
+    {
+     "name": "Spicy Mango",
+     "stock": null
+    },
+    {
+     "name": "Berry Melon",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "hulinet",
+   "cat": "liquids",
+   "name": "ХУЛИ НЕТ · опт",
+   "price": 250,
+   "image": "hulinet.jpg",
+   "specs": [
+    "Только оптом, от 5 банок",
+    "Вкусы и крепость — миксом",
+    "Только самовывоз (всё на руках)",
+    "Объёмы свыше 200 шт — обговариваются с @jugg_g",
+    "За приведённого покупателя (от 10 000 ₽) — 5% от суммы"
+   ],
+   "variants_title": "Вариант",
+   "variants": [
+    {
+     "name": "Микс вкусов",
+     "stock": null
+    }
+   ],
+   "tiers": [
+    [
+     200,
+     150
+    ],
+    [
+     100,
+     180
+    ],
+    [
+     50,
+     190
+    ],
+    [
+     25,
+     215
+    ],
+    [
+     10,
+     230
+    ],
+    [
+     5,
+     250
+    ]
+   ],
+   "min_qty": 5,
+   "pickup_only": true
+  },
+  {
+   "id": "pafos",
+   "cat": "disposables",
+   "name": "PAFOS",
+   "price": 1700,
+   "image": "pafos.jpg",
+   "specs": [
+    "Крепость: 8%",
+    "Затяжек: 20 000",
+    "Режим BOOST",
+    "Крепко, вкусно"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Ягодный скитлс",
+     "stock": null
+    },
+    {
+     "name": "Черная смородина содовая",
+     "stock": null
+    },
+    {
+     "name": "Тропический",
+     "stock": null
+    },
+    {
+     "name": "Дикие ягоды",
+     "stock": null
+    },
+    {
+     "name": "Ягодный йогурт",
+     "stock": null
+    },
+    {
+     "name": "Вишня кола",
+     "stock": null
+    },
+    {
+     "name": "Сладкая мята",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "suicide_disp",
+   "cat": "disposables",
+   "name": "Самоубийца V2 Danger",
+   "price": 1400,
+   "image": "suicide_disp.jpg",
+   "specs": [
+    "Крепость: 7%",
+    "Затяжек: 25 000",
+    "Два режима мощности",
+    "В комплекте брелок и наклейка"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Кола лесные ягоды",
+     "stock": null
+    },
+    {
+     "name": "Кислое яблоко с ежевикой",
+     "stock": null
+    },
+    {
+     "name": "Смородина личи",
+     "stock": null
+    },
+    {
+     "name": "Кислая вишня смородина",
+     "stock": null
+    },
+    {
+     "name": "Виноград смородина мята",
+     "stock": null
+    },
+    {
+     "name": "Кислый вишневый холлс",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "rm_25k",
+   "cat": "disposables",
+   "name": "Rick and Morty 25K",
+   "price": 1400,
+   "image": "rm_25k.jpg",
+   "specs": [
+    "Крепость: 7%",
+    "Затяжек: 25 000",
+    "Два режима мощности 12W / 24W"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Лесные ягоды",
+     "stock": null
+    },
+    {
+     "name": "Малина-кола",
+     "stock": null
+    },
+    {
+     "name": "Виноград чупа-чупс",
+     "stock": null
+    },
+    {
+     "name": "Фруктовый скитлс",
+     "stock": null
+    },
+    {
+     "name": "Ягодный энергетик",
+     "stock": null
+    },
+    {
+     "name": "Клубника киви",
+     "stock": null
+    },
+    {
+     "name": "Тёмная вишня",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "rm_20k",
+   "cat": "disposables",
+   "name": "Rick and Morty 20K",
+   "price": 1100,
+   "image": "rm_20k.jpg",
+   "specs": [
+    "Крепость: 7%",
+    "Затяжек: 20 000"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Виноградная фрутелла",
+     "stock": null
+    },
+    {
+     "name": "Черника вишня",
+     "stock": null
+    },
+    {
+     "name": "Вишневая кола",
+     "stock": null
+    },
+    {
+     "name": "Энергетик лесные ягоды",
+     "stock": null
+    },
+    {
+     "name": "Клубничный мохито",
+     "stock": null
+    },
+    {
+     "name": "Черная смородина",
+     "stock": null
+    },
+    {
+     "name": "Фруктовый скитлс",
+     "stock": null
+    },
+    {
+     "name": "Ягодный морс",
+     "stock": null
+    },
+    {
+     "name": "Кислый виноградный чупа чупс",
+     "stock": null
+    },
+    {
+     "name": "Персик земляника",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "geekbar",
+   "cat": "disposables",
+   "name": "Geek Bar 32K",
+   "price": 900,
+   "image": "geekbar.jpg",
+   "specs": [
+    "Крепость: 5%",
+    "Затяжек: 32 000 / 16 000"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Манго персик арбуз",
+     "stock": null
+    },
+    {
+     "name": "Персик ягода",
+     "stock": null
+    },
+    {
+     "name": "Клубника киви",
+     "stock": null
+    },
+    {
+     "name": "Виноград лёд",
+     "stock": null
+    },
+    {
+     "name": "Ежевика",
+     "stock": null
+    },
+    {
+     "name": "Мексиканское манго лёд",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "puffmi",
+   "cat": "disposables",
+   "name": "Puffmi 10K",
+   "price": 700,
+   "image": "puffmi.jpg",
+   "specs": [
+    "Крепость: 4%",
+    "Затяжек: 10 000",
+    "Dual Mesh"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Киви маракуйя гуава",
+     "stock": 7
+    },
+    {
+     "name": "Клубника арбуз",
+     "stock": 7
+    },
+    {
+     "name": "Мятный ментос",
+     "stock": 7
+    },
+    {
+     "name": "Ледяной виноград",
+     "stock": 7
+    },
+    {
+     "name": "Мультифруктовый сок",
+     "stock": 7
+    },
+    {
+     "name": "Ледяная черника",
+     "stock": 7
+    },
+    {
+     "name": "Кислое яблоко",
+     "stock": 7
+    }
+   ]
+  },
+  {
+   "id": "scam_20k",
+   "cat": "disposables",
+   "name": "SCAMMM 20K",
+   "price": 700,
+   "image": "scammm.jpg",
+   "specs": [
+    "Затяжек: 20 000",
+    "Нюанс: продаются разряженными"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Peach Lemon Cherry",
+     "stock": null
+    },
+    {
+     "name": "Cranberry Ice",
+     "stock": null
+    },
+    {
+     "name": "Grape Ice",
+     "stock": null
+    },
+    {
+     "name": "Mango Peach Watermelon",
+     "stock": null
+    },
+    {
+     "name": "Mix Berry",
+     "stock": null
+    },
+    {
+     "name": "Strawberry Banana",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "scam_m",
+   "cat": "disposables",
+   "name": "SCAMM M 13.5K",
+   "price": 600,
+   "image": "scammm.jpg",
+   "specs": [
+    "Затяжек: 13 500"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Starfruit or Calamansi",
+     "stock": null
+    },
+    {
+     "name": "Cherry",
+     "stock": null
+    },
+    {
+     "name": "Raspberry Yogurt",
+     "stock": null
+    },
+    {
+     "name": "Cherry Peach Lemon",
+     "stock": null
+    },
+    {
+     "name": "Lemon Orange",
+     "stock": null
+    },
+    {
+     "name": "Strawberry",
+     "stock": null
+    },
+    {
+     "name": "Watermelon",
+     "stock": null
+    },
+    {
+     "name": "Mango Peach Pineapple",
+     "stock": null
+    },
+    {
+     "name": "Cranberry Grapes",
+     "stock": null
+    },
+    {
+     "name": "Apple Lime Mint",
+     "stock": null
+    },
+    {
+     "name": "Strawberry Banana",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "scam_11k",
+   "cat": "disposables",
+   "name": "SCAMMM 11K",
+   "price": 450,
+   "image": "scammm.jpg",
+   "specs": [
+    "Затяжек: 11 000"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Blueberry Raspberry Ice",
+     "stock": null
+    },
+    {
+     "name": "Strawberry",
+     "stock": null
+    },
+    {
+     "name": "Cola Haribo",
+     "stock": null
+    },
+    {
+     "name": "Turbo Bubble Gum",
+     "stock": null
+    },
+    {
+     "name": "Grape Soda",
+     "stock": null
+    },
+    {
+     "name": "Mango Lychee",
+     "stock": null
+    },
+    {
+     "name": "Apple Lemonade",
+     "stock": null
+    },
+    {
+     "name": "Lemon Pop Candy",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "dlta_snus",
+   "cat": "snus",
+   "name": "D.L.T.A 150",
+   "price": 450,
+   "image": "dlta_snus.jpg",
+   "specs": [
+    "Крепость: 150",
+    "20 пакетиков"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Redbull (Оригинал)",
+     "stock": null
+    },
+    {
+     "name": "Redbull (Ирга)",
+     "stock": null
+    },
+    {
+     "name": "Redbull (Кокос и ягоды)",
+     "stock": null
+    },
+    {
+     "name": "Redbull (Тропические фрукты)",
+     "stock": null
+    },
+    {
+     "name": "Redbull (Черника, ваниль)",
+     "stock": null
+    },
+    {
+     "name": "Adrenaline (Оригинал)",
+     "stock": null
+    },
+    {
+     "name": "Monster (Оригинал)",
+     "stock": null
+    },
+    {
+     "name": "Monster (Java)",
+     "stock": null
+    },
+    {
+     "name": "Monster (Белый)",
+     "stock": null
+    },
+    {
+     "name": "Monster (Juiced)",
+     "stock": null
+    },
+    {
+     "name": "Redbull XS",
+     "stock": null
+    },
+    {
+     "name": "Adrenaline XS",
+     "stock": null
+    },
+    {
+     "name": "Berry Mix XS",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "drymost",
+   "cat": "snus",
+   "name": "Drymost Black Tornado 200",
+   "price": 450,
+   "image": "drymost.jpg",
+   "specs": [
+    "Крепость: 200",
+    "20 пакетиков"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Perry Perry",
+     "stock": null
+    },
+    {
+     "name": "Exotic Mania",
+     "stock": null
+    },
+    {
+     "name": "Bubble Gum",
+     "stock": null
+    },
+    {
+     "name": "Ice Mint",
+     "stock": null
+    },
+    {
+     "name": "Mamba",
+     "stock": null
+    },
+    {
+     "name": "Appletini",
+     "stock": null
+    },
+    {
+     "name": "Fantasy",
+     "stock": null
+    },
+    {
+     "name": "Passion Fruit Strawberry",
+     "stock": null
+    },
+    {
+     "name": "Cherry Pepper",
+     "stock": null
+    },
+    {
+     "name": "Forest Berries",
+     "stock": null
+    },
+    {
+     "name": "Spearmint",
+     "stock": null
+    },
+    {
+     "name": "Freeze Breeze",
+     "stock": null
+    },
+    {
+     "name": "Raspberry Lemon Rush",
+     "stock": null
+    },
+    {
+     "name": "Apple Currant",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "iceburn",
+   "cat": "snus",
+   "name": "Iceburn 75",
+   "price": 450,
+   "image": "iceburn.jpg",
+   "specs": [
+    "Крепость: 75",
+    "20 пакетиков"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Малина",
+     "stock": null
+    },
+    {
+     "name": "Черника",
+     "stock": null
+    },
+    {
+     "name": "Кокос",
+     "stock": null
+    },
+    {
+     "name": "Арбузная жвачка",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "siberia",
+   "cat": "snus",
+   "name": "Siberia & Odens",
+   "price": 450,
+   "image": "siberia.jpg",
+   "specs": [
+    "Крепость: Extra",
+    "20 пакетиков",
+    "Табачный"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Siberia мятный табак",
+     "stock": null
+    },
+    {
+     "name": "Odens мятный табак",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "kasta",
+   "cat": "snus",
+   "name": "KASTA 101",
+   "price": 400,
+   "image": "kasta.jpg",
+   "specs": [
+    "Крепость: 101",
+    "20 пакетиков"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Tropic Mix",
+     "stock": null
+    },
+    {
+     "name": "Energy",
+     "stock": null
+    },
+    {
+     "name": "Bubble Gum",
+     "stock": null
+    },
+    {
+     "name": "Cherry",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "loop_snus",
+   "cat": "snus",
+   "name": "LOOP Strips",
+   "price": 350,
+   "image": "loop_snus.jpg",
+   "specs": [
+    "Крепость: ★★★☆",
+    "55 пакетиков"
+   ],
+   "variants_title": "Вкусы",
+   "variants": [
+    {
+     "name": "Бабл гам",
+     "stock": null
+    },
+    {
+     "name": "Кокос",
+     "stock": null
+    },
+    {
+     "name": "Кактус",
+     "stock": null
+    },
+    {
+     "name": "Персик",
+     "stock": null
+    },
+    {
+     "name": "Ментол",
+     "stock": null
+    },
+    {
+     "name": "Голубика",
+     "stock": null
+    },
+    {
+     "name": "Клубника",
+     "stock": null
+    },
+    {
+     "name": "Вишня",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "aegis_boost3",
+   "cat": "pods",
+   "name": "Aegis Boost 3",
+   "price": 2700,
+   "image": "aegis_boost3.jpg",
+   "specs": [
+    "Мощность: 60 Вт",
+    "Картридж: 5 мл",
+    "Аккумулятор: 3000 mAh",
+    "Регулировка обдува",
+    "BioSensing — сам блокируется, когда убираешь в карман",
+    "Защита Tri-Proof: удар, вода, пыль"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Black",
+     "stock": null
+    },
+    {
+     "name": "Sunset Red",
+     "stock": null
+    },
+    {
+     "name": "Silver",
+     "stock": null
+    },
+    {
+     "name": "Sapphire Blue",
+     "stock": null
+    },
+    {
+     "name": "Midnight Red",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "aegis_hero5",
+   "cat": "pods",
+   "name": "Aegis Hero 5",
+   "price": 2600,
+   "image": "aegis_hero5.jpg",
+   "specs": [
+    "Мощность: 50 Вт",
+    "Картридж: 6.5 мл",
+    "Аккумулятор: 2000 mAh",
+    "Регулировка обдува"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Fizzy Blue",
+     "stock": 6
+    },
+    {
+     "name": "Fizzy Red",
+     "stock": 6
+    },
+    {
+     "name": "Crystal Blue",
+     "stock": 3
+    },
+    {
+     "name": "Crystal Green",
+     "stock": 3
+    },
+    {
+     "name": "Crystal Pink",
+     "stock": 3
+    },
+    {
+     "name": "Crystal Purple",
+     "stock": 3
+    },
+    {
+     "name": "Blaze Red",
+     "stock": 1
+    }
+   ]
+  },
+  {
+   "id": "aegis_hero3",
+   "cat": "pods",
+   "name": "Aegis Hero 3 (Classic)",
+   "price": 2500,
+   "image": "aegis_hero3.jpg",
+   "specs": [
+    "Мощность: 5–45 Вт",
+    "Картридж: 4 мл",
+    "Аккумулятор: 1400 mAh",
+    "Регулировка обдува"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Sakura",
+     "stock": null
+    },
+    {
+     "name": "Blue",
+     "stock": null
+    },
+    {
+     "name": "Grey",
+     "stock": null
+    },
+    {
+     "name": "Aqua",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "pasito2",
+   "cat": "pods",
+   "name": "Pasito 2",
+   "price": 2500,
+   "image": "pasito2.jpg",
+   "specs": [
+    "Мощность: 80 Вт",
+    "Картридж: 6 мл",
+    "Аккумулятор: 2500 mAh",
+    "Регулировка обдува"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Ink",
+     "stock": null
+    },
+    {
+     "name": "Prism",
+     "stock": null
+    },
+    {
+     "name": "Carbon-Fiber",
+     "stock": null
+    },
+    {
+     "name": "Diamond-Shaped",
+     "stock": null
+    },
+    {
+     "name": "Leather",
+     "stock": null
+    },
+    {
+     "name": "Indigo",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "xros6",
+   "cat": "pods",
+   "name": "Vaporesso Xros 6",
+   "price": 2200,
+   "image": "xros6.jpg",
+   "specs": [
+    "Мощность: 5–30 Вт",
+    "Бак: 2/3 мл",
+    "Аккумулятор: 1800 mAh",
+    "Регулировка обдува"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Aurora Blue",
+     "stock": null
+    },
+    {
+     "name": "Cosmic Black",
+     "stock": null
+    },
+    {
+     "name": "Pearl White",
+     "stock": null
+    },
+    {
+     "name": "Silk Green",
+     "stock": null
+    },
+    {
+     "name": "Slate Black",
+     "stock": null
+    },
+    {
+     "name": "Silk Brown",
+     "stock": null
+    },
+    {
+     "name": "Azure Flow (лимитка)",
+     "stock": null
+    },
+    {
+     "name": "Scarlet Flow (лимитка)",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "xros5",
+   "cat": "pods",
+   "name": "Vaporesso Xros 5",
+   "price": 2000,
+   "image": "xros5.jpg",
+   "specs": [
+    "Цвет можно уточнить у менеджера"
+   ],
+   "variants_title": "Цвет",
+   "variants": [
+    {
+     "name": "Цвет уточню у менеджера",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "xros6mini",
+   "cat": "pods",
+   "name": "Vaporesso Xros 6 Mini",
+   "price": 1800,
+   "image": "xros6mini.jpg",
+   "specs": [
+    "Мощность: 5–30 Вт",
+    "Бак: 2/3 мл",
+    "Аккумулятор: 1600 mAh"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Black",
+     "stock": 3
+    },
+    {
+     "name": "Jelly Green",
+     "stock": 3
+    },
+    {
+     "name": "Jelly Pink",
+     "stock": 3
+    },
+    {
+     "name": "Jelly Orange",
+     "stock": 2
+    },
+    {
+     "name": "Plume Blue",
+     "stock": 3
+    },
+    {
+     "name": "Plume Pink",
+     "stock": 3
+    },
+    {
+     "name": "Plume White",
+     "stock": 5
+    },
+    {
+     "name": "Titanium Black",
+     "stock": 2
+    },
+    {
+     "name": "Titanium Silver",
+     "stock": 2
+    }
+   ]
+  },
+  {
+   "id": "xros5mini",
+   "cat": "pods",
+   "name": "Vaporesso Xros 5 Mini",
+   "price": 1600,
+   "image": "xros5mini.jpg",
+   "specs": [
+    "Мощность: 5–30 Вт",
+    "Бак: 2/3 мл",
+    "Аккумулятор: 1500 mAh"
+   ],
+   "variants_title": "Цвета",
+   "variants": [
+    {
+     "name": "Белая кожа",
+     "stock": null
+    },
+    {
+     "name": "Розовая кожа",
+     "stock": null
+    },
+    {
+     "name": "Flowing Blue",
+     "stock": null
+    },
+    {
+     "name": "Titanium Silver",
+     "stock": null
+    },
+    {
+     "name": "Pastel Crystal",
+     "stock": null
+    },
+    {
+     "name": "Sky Blue",
+     "stock": null
+    },
+    {
+     "name": "Cool Black (лимитка)",
+     "stock": null
+    },
+    {
+     "name": "Cool Pink (лимитка)",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "vaporesso_cart",
+   "cat": "parts",
+   "name": "Картриджи Vaporesso",
+   "price": 300,
+   "image": "vaporesso_cart.jpg",
+   "specs": [
+    "Сопротивление: 0.4 / 0.6 Ом",
+    "Мощность: 30 W",
+    "Пачка (4 шт) — 1000 ₽"
+   ],
+   "variants_title": "Сопротивление",
+   "variants": [
+    {
+     "name": "0.4 Ом",
+     "stock": null
+    },
+    {
+     "name": "0.6 Ом",
+     "stock": null
+    }
+   ],
+   "pack": {
+    "qty": 4,
+    "price": 1000
+   }
+  },
+  {
+   "id": "smoant_coil",
+   "cat": "parts",
+   "name": "Испарители Smoant K4 / K5",
+   "price": 300,
+   "image": "smoant_coil.jpg",
+   "specs": [
+    "Подходят: Knight 80, Knight AIO, Pasito 2, Pasito 3",
+    "K4: 55–65 Вт",
+    "K5: 70–90 Вт",
+    "Пачка (3 шт) — 800 ₽"
+   ],
+   "variants_title": "Тип",
+   "variants": [
+    {
+     "name": "K4",
+     "stock": null
+    },
+    {
+     "name": "K5",
+     "stock": null
+    }
+   ],
+   "pack": {
+    "qty": 3,
+    "price": 800
+   }
+  },
+  {
+   "id": "geekvape_coil",
+   "cat": "parts",
+   "name": "Испарители GeekVape",
+   "price": 300,
+   "image": "geekvape_coil.jpg",
+   "specs": [
+    "0.15 Ом — 60–75 W",
+    "0.2 Ом — 50–58 W",
+    "0.25 Ом — 45–57 W",
+    "0.4 Ом — 25–35 W"
+   ],
+   "variants_title": "Тип",
+   "variants": [
+    {
+     "name": "0.15 Ом B series",
+     "stock": null
+    },
+    {
+     "name": "0.2 Ом B series",
+     "stock": null
+    },
+    {
+     "name": "0.25 Ом Z series",
+     "stock": null
+    },
+    {
+     "name": "0.4 Ом B series",
+     "stock": null
+    }
+   ]
+  },
+  {
+   "id": "hookah",
+   "cat": "hookah",
+   "name": "Табак для кальяна",
+   "price": 70,
+   "image": "hookah.jpg",
+   "specs": [
+    "Только от трёх штук",
+    "Вкусы — уточни у менеджера"
+   ],
+   "variants_title": "Вариант",
+   "variants": [
+    {
+     "name": "Ассорти (вкус уточню)",
+     "stock": null
+    }
+   ],
+   "min_qty": 3
+  }
+ ]
+}

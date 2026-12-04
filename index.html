@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>JUGG SHOP</title>
+<meta name="description" content="Витрина JUGG SHOP: жидкости, одноразки, поды, снюс и расходники. Только 18+.">
+<link rel="icon" href="images/icon.jpg">
+<link rel="preload" href="fonts/InterDisplay-Black.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div id="app">
+  <header class="hero">
+    <img src="images/hero.jpg" alt="JUGG SHOP" class="hero__logo">
+    <p class="hero__sub">Доставка бесплатно. Самовывоз — адрес пришлёт менеджер.</p>
+  </header>
+
+  <div class="bar" id="bar">
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="q" type="search" placeholder="Найти вкус или модель" autocomplete="off" enterkeyhint="search">
+    </label>
+    <nav class="chips" id="chips" aria-label="Разделы"></nav>
+  </div>
+
+  <main id="grid" class="grid" aria-live="polite"></main>
+  <p class="foot">Продажа только лицам старше 18 лет. Никотин вызывает зависимость.</p>
+</div>
+
+<!-- карточка товара -->
+<div class="sheet" id="sheet" aria-hidden="true">
+  <div class="sheet__scrim" data-close></div>
+  <section class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="pName">
+    <button class="sheet__x" data-close aria-label="Закрыть">✕</button>
+    <div class="sheet__img"><img id="pImg" alt=""></div>
+    <div class="sheet__body">
+      <p class="sheet__cat" id="pCat"></p>
+      <h2 class="sheet__name" id="pName"></h2>
+      <div class="sheet__price"><span class="chrome" id="pPrice"></span><span id="pPack" class="muted"></span></div>
+      <ul class="specs" id="pSpecs"></ul>
+      <div id="pTiers"></div>
+      <h3 class="sheet__h" id="pVarT"></h3>
+      <div class="vars" id="pVars"></div>
+      <div class="buy">
+        <div class="step" aria-label="Количество">
+          <button id="qMinus" aria-label="Меньше">−</button>
+          <output id="qVal">1</output>
+          <button id="qPlus" aria-label="Больше">+</button>
+        </div>
+        <button class="btn btn--chrome" id="addBtn">Добавить</button>
+      </div>
+      <p class="muted small" id="pHint"></p>
+    </div>
+  </section>
+</div>
+
+<!-- корзина и оформление -->
+<div class="page" id="cart" aria-hidden="true">
+  <div class="page__head">
+    <button class="back" data-back aria-label="Назад">←</button>
+    <h2>Корзина</h2>
+    <button class="link" id="clearBtn">Очистить</button>
+  </div>
+  <div id="cartList"></div>
+  <div class="total" id="cartTotal"></div>
+  <div class="page__pad"></div>
+</div>
+
+<div class="page" id="checkout" aria-hidden="true">
+  <div class="page__head">
+    <button class="back" data-back aria-label="Назад">←</button>
+    <h2>Оформление</h2><span></span>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Способ получения">
+    <button role="radio" data-m="pickup" aria-checked="true">Самовывоз</button>
+    <button role="radio" data-m="delivery" aria-checked="false">Доставка</button>
+  </div>
+  <p class="muted small" id="mNote"></p>
+  <label class="field" id="fAddr"><span>Адрес доставки</span>
+    <textarea id="addr" rows="2" maxlength="300" placeholder="Улица, дом, подъезд, квартира"></textarea></label>
+  <label class="field" id="fPhone"><span>Телефон для курьера</span>
+    <input id="phone" type="tel" maxlength="30" placeholder="+7 900 000-00-00" autocomplete="tel"></label>
+  <label class="field"><span>Комментарий</span>
+    <textarea id="comment" rows="2" maxlength="300" placeholder="Например, удобное время"></textarea></label>
+  <div class="summary" id="summary"></div>
+  <p class="muted small">Оплата при получении. После заказа менеджер напишет тебе в Telegram.</p>
+  <p class="err" id="coErr" role="alert"></p>
+  <div class="page__pad"></div>
+</div>
+
+<div class="page page--center" id="done" aria-hidden="true">
+  <div class="done">
+    <div class="done__mark chrome">✓</div>
+    <h2>Заказ отправлен</h2>
+    <p class="muted">Бот пришлёт номер заказа и статусы в чат. Менеджер скоро напишет.</p>
+  </div>
+</div>
+
+<!-- 18+ -->
+<div class="gate" id="gate" hidden>
+  <div class="gate__box">
+    <img src="images/hero.jpg" alt="" class="gate__logo">
+    <h2>Тебе есть 18?</h2>
+    <p class="muted">Витрина только для совершеннолетних.</p>
+    <button class="btn btn--chrome" id="gateYes">Да, мне есть 18</button>
+    <button class="btn btn--ghost" id="gateNo">Нет</button>
+  </div>
+</div>
+
+<button class="cta" id="cta" hidden></button>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
