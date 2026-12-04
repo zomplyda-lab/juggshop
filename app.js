@@ -338,8 +338,8 @@
     BILLS.forEach(function (b, i) {
       var r = (i - (n - 1) / 2) * 13;
       html += '<button class="bill" role="radio" data-v="' + b.v + '" aria-checked="' + (S.change === b.v) + '"' +
-        (b.v < total ? " disabled" : "") + ' style="--r:' + r + "deg;--c1:" + b.c1 + ";--c2:" + b.c2 + ";z-index:" + (S.change === b.v ? 20 : i + 1) + '">' +
-        "<small>JUGG SHOP</small><b>" + b.v + "</b><small>рублей</small></button>";
+        (b.v < total ? " disabled" : "") + ' style="--r:' + r + "deg;--c1:" + b.c1 + ";--c2:" + b.c2 + ";background-image:url(bill" + b.v + ".jpg);z-index:" + (S.change === b.v ? 20 : i + 1) + '">' +
+        '<span class="sr">' + b.v + " рублей</span></button>";
     });
     $("fan").innerHTML = html + "";
     var nc = document.querySelector(".nochange");
