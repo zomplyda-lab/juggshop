@@ -1,0 +1,30 @@
+name: fetch-bills
+on:
+  push:
+    paths:
+      - ".github/workflows/bills.yml"
+permissions:
+  contents: write
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Download banknote images (Wikimedia Commons, public domain) and add them
+        run: |
+          base="https://upload.wikimedia.org/wikipedia/commons/thumb"
+          get() { curl -fsSL -A "MiniAppAssets/1.0" -o "$1" "$base/$2"; }
+          get bill100.jpg  "b/bc/Banknote_100_rubles_%281997%29_front.jpg/500px-Banknote_100_rubles_%281997%29_front.jpg"
+          get bill200.jpg  "2/2b/200_rubles_2017_obverse.jpg/500px-200_rubles_2017_obverse.jpg"
+          get bill500.jpg  "0/06/Banknote_500_rubles_2010_front.jpg/500px-Banknote_500_rubles_2010_front.jpg"
+          get bill1000.jpg "f/fb/Banknote_1000_rubles_2010_front.jpg/500px-Banknote_1000_rubles_2010_front.jpg"
+          get bill2000.jpg "a/a0/2000_rubles_2017_obverse.jpg/500px-2000_rubles_2017_obverse.jpg"
+          get bill5000.jpg "b/bf/Banknote_5000_rubles_2010_front.jpg/500px-Banknote_5000_rubles_2010_front.jpg"
+          ls -la bill*.jpg
+          for f in bill*.jpg; do
+            gh api -X PUT "repos/$REPO/contents/$f" -f message="Add $f" -f content="$(base64 -w0 $f)" --silent
+          done
+          sha=$(gh api "repos/$REPO/contents/.github/workflows/bills.yml" --jq .sha)
+          gh api -X DELETE "repos/$REPO/contents/.github/workflows/bills.yml" -f message="Remove one-time workflow" -f sha="$sha" --silent
