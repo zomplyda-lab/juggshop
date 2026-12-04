@@ -74,7 +74,7 @@
     <button class="back" data-back aria-label="Назад">←</button>
     <h2>Оформление</h2><span></span>
   </div>
-  <div class="seg" role="radiogroup" aria-label="Способ получения">
+  <div class="seg" id="methodSeg" role="radiogroup" aria-label="Способ получения">
     <button role="radio" data-m="pickup" aria-checked="true">Самовывоз</button>
     <button role="radio" data-m="delivery" aria-checked="false">Доставка</button>
   </div>
@@ -85,8 +85,26 @@
     <input id="phone" type="tel" maxlength="30" placeholder="+7 900 000-00-00" autocomplete="tel"></label>
   <label class="field"><span>Комментарий</span>
     <textarea id="comment" rows="2" maxlength="300" placeholder="Например, удобное время"></textarea></label>
+  <h3 class="co__h">Оплата</h3>
+  <div class="seg" id="paySeg" role="radiogroup" aria-label="Способ оплаты">
+    <button role="radio" data-p="cash" aria-checked="true">Наличными</button>
+    <button role="radio" data-p="transfer" aria-checked="false">Переводом</button>
+  </div>
+  <div class="pay" id="payCash">
+    <div class="fan" id="fan" role="radiogroup" aria-label="Купюра для сдачи"></div>
+    <p class="muted small pay__note" id="cashNote"></p>
+  </div>
+  <div class="pay" id="payCard" hidden>
+    <div class="jcard" id="jcard">
+      <img src="hero.jpg" alt="" class="jcard__logo">
+      <span class="jcard__chip" aria-hidden="true"></span>
+      <span class="jcard__num" aria-hidden="true">••••  ••••  ••••  ••••</span>
+      <span class="jcard__foot"><span>JUGG SHOP</span><b id="jcardSum"></b></span>
+    </div>
+    <p class="muted small pay__note">Номер карты для перевода пришлёт менеджер, когда подтвердит заказ.</p>
+  </div>
   <div class="summary" id="summary"></div>
-  <p class="muted small">Оплата при получении. После заказа менеджер напишет тебе в Telegram.</p>
+  <p class="muted small">После заказа менеджер напишет тебе в Telegram.</p>
   <p class="err" id="coErr" role="alert"></p>
   <div class="page__pad"></div>
 </div>
