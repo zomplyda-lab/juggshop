@@ -511,7 +511,10 @@
     if (S.addr.status === "blocked") return fail($("addrStatus").textContent, "addr");
     if (S.addr.status === "error") return fail($("addrStatus").textContent, "addr");
     if (S.addr.status === "pending") return fail("Проверяем адрес… нажми ещё раз через секунду.");
-    if (S.addr.status === "none") return fail("Не нашли адрес в Златоусте. Проверь написание или отметь точку на карте.", "addr");
+    if (S.addr.status === "none" && S.addr.warned !== addr) {
+      S.addr.warned = addr;
+      return fail("Не нашли такой адрес на карте — проверь улицу и дом. Если всё верно, нажми «Заказать» ещё раз: курьер уточнит по телефону.", "addr");
+    }
     if (phone.replace(/\D/g, "").length < 10) return fail("Укажи телефон, чтобы курьер мог позвонить.", "phone");
     var payload = {
       v: 2,
