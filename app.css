@@ -383,3 +383,16 @@ body.is-panel #app,body.is-panel .gate{display:none!important}
 .pdone h2{font:900 30px/1.05 var(--display);margin:10px 0 6px}
 code{font-family:Consolas,monospace;font-size:.92em;background:#1f1f24;border-radius:6px;padding:1px 5px}
 body.is-panel .sheet,body.is-panel .page{display:none!important}
+
+/* карта: логотип на всю карту, монохром, без фона картинки */
+.jcard{background:radial-gradient(130% 100% at 15% 0%,#232327 0%,#0c0c0e 52%,#000 100%)}
+.jcard__logo,.jcard__num{display:none}
+.jcard__mark{position:absolute;left:4%;right:4%;top:6%;bottom:17%;background:var(--logo) center/contain no-repeat;
+  filter:grayscale(1) contrast(1.12) drop-shadow(0 3px 8px rgba(0,0,0,.75));transform:translateZ(22px);pointer-events:none}
+.jcard__mark::after{content:"";position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+  background:linear-gradient(110deg,transparent 0%,transparent calc(var(--gx) - 22%),rgba(255,255,255,.75) var(--gx),transparent calc(var(--gx) + 22%),transparent 100%);
+  -webkit-mask:var(--logo) center/contain no-repeat;mask:var(--logo) center/contain no-repeat}
+.jcard__holo{filter:grayscale(1) brightness(1.1);opacity:.35}
+.jcard__chip{left:7%;top:auto;bottom:8%;width:10%;opacity:.7}
+.jcard__foot{left:20%;right:7%;bottom:9%}
+.jcard__foot span{font:600 12px/1 var(--body);letter-spacing:.02em;color:#8b8b95}
