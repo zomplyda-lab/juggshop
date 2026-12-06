@@ -420,9 +420,44 @@
     $("cashNote").textContent = S.change ? "Сдача с " + rub(S.change) + " — курьер вернёт " + rub(S.change - total) + "." :
       "Нужна сдача? Выбери купюру, которой будешь платить.";
     $("jcardSum").textContent = rub(total);
-    if (S.pay === "transfer") { Gyro.start(); if (animate) { var c = $("jcard"); c.classList.remove("show"); void c.offsetWidth; c.classList.add("show"); } }
+    if (S.pay === "transfer") { makeLogoCutout(); Gyro.start(); if (animate) { var c = $("jcard"); c.classList.remove("show"); void c.offsetWidth; c.classList.add("show"); } }
     else Gyro.stop();
   }
+
+  /* Логотип для карты: вырезаем буквы из hero.jpg (тёмный фон → прозрачный), монохром, обрезаем по краям букв */
+  var logoCut = null;
+  function makeLogoCutout() {
+    if (logoCut) { applyLogo(); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.naturalWidth, h = img.naturalHeight, c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        var x = c.getContext("2d");
+        x.drawImage(img, 0, 0);
+        var d = x.getImageData(0, 0, w, h), p = d.data, minX = w, minY = h, maxX = 0, maxY = 0;
+        for (var i = 0; i < p.length; i += 4) {
+          var l = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+          var a = Math.max(0, Math.min(1, (l - 40) / 150));
+          var g = Math.min(255, Math.round(l * 1.08));
+          p[i] = p[i + 1] = p[i + 2] = g;
+          p[i + 3] = Math.round(a * 255);
+          if (a > 0.08) {
+            var px = (i / 4) % w, py = (i / 4 - px) / w;
+            if (px < minX) minX = px; if (px > maxX) maxX = px; if (py < minY) minY = py; if (py > maxY) maxY = py;
+          }
+        }
+        x.putImageData(d, 0, 0);
+        var cw = Math.max(1, maxX - minX + 1), ch = Math.max(1, maxY - minY + 1), o = document.createElement("canvas");
+        o.width = cw; o.height = ch;
+        o.getContext("2d").drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
+        logoCut = o.toDataURL("image/png");
+        applyLogo();
+      } catch (e) {}
+    };
+    img.src = "hero.jpg";
+  }
+  function applyLogo() { var c = $("jcard"); if (c && logoCut) c.style.setProperty("--logo", 'url("' + logoCut + '")'); }
 
   /* Гироскоп: наклон телефона двигает карту и переливы */
   var Gyro = (function () {
