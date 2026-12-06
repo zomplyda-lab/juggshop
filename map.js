@@ -87,16 +87,41 @@
   }
 
   /* Ищет адрес в Златоусте. Возвращает {status:'house'|'street'|'none', lat, lon, label} */
-  function geocode(text) {
-    var q = text.replace(/\b(кв|квартира|подъезд|под|эт|этаж)\.?\s*\d+.*$/i, "").trim();
+  var ABBR = [[/(^|[\s,])ул\.?\s+/gi, "$1улица "], [/(^|[\s,])пр-?т\.?\s+/gi, "$1проспект "], [/(^|[\s,])пр\.\s*/gi, "$1проспект "],
+    [/(^|[\s,])просп\.?\s+/gi, "$1проспект "], [/(^|[\s,])пер\.?\s+/gi, "$1переулок "], [/(^|[\s,])пл\.?\s+/gi, "$1площадь "],
+    [/(^|[\s,])б-р\.?\s+/gi, "$1бульвар "], [/(^|[\s,])мкр\.?\s+/gi, "$1микрорайон "], [/(^|[\s,])д\.\s*(\d)/gi, "$1$2"]];
+  function cleanAddr(text) {
+    return text.replace(/[,\s]*(кв|квартира|подъезд|под|эт|этаж|домофон)\.?\s*\d+.*$/i, "").replace(/\s+/g, " ").trim();
+  }
+  function variants(text) {
+    var base = cleanAddr(text), full = base;
+    ABBR.forEach(function (r) { full = full.replace(r[0], r[1]); });
+    var bare = full.replace(/(^|[\s,])(улица|проспект|переулок|площадь|бульвар|микрорайон|им\.|имени)\s+/gi, "$1").replace(/\s+/g, " ").trim();
+    var out = [];
+    [full, base, bare].forEach(function (v) { if (v && out.indexOf(v) < 0) out.push(v); });
+    return out;
+  }
+  function geocodeOne(q) {
     var url = NOMI + "/search?format=jsonv2&addressdetails=1&limit=1&accept-language=ru&bounded=1&viewbox=" + VIEWBOX +
       "&q=" + encodeURIComponent(q + ", Златоуст");
-    return fetch(url, { headers: { "Accept": "application/json" } }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.length) return { status: "none" };
-      var x = j[0], a = x.address || {};
-      var label = [a.road || a.pedestrian || a.neighbourhood || "", a.house_number || ""].filter(Boolean).join(", ");
-      return { status: a.house_number ? "house" : "street", lat: +x.lat, lon: +x.lon, label: label || x.display_name };
-    });
+    return fetch(url, { headers: { "Accept": "application/json" } }).then(function (r) { return r.json(); });
+  }
+  function geocode(text) {
+    var qs = variants(text), i = 0, street = null;
+    function next() {
+      if (i >= qs.length) return street || { status: "none" };
+      return geocodeOne(qs[i++]).then(function (j) {
+        if (j && j.length) {
+          var x = j[0], a = x.address || {};
+          var label = [a.road || a.pedestrian || a.neighbourhood || "", a.house_number || ""].filter(Boolean).join(", ");
+          var res = { status: a.house_number ? "house" : "street", lat: +x.lat, lon: +x.lon, label: label || x.display_name };
+          if (res.status === "house") return res;
+          if (!street) street = res;
+        }
+        return next();
+      });
+    }
+    return next();
   }
 
   function reverse(lat, lon) {
