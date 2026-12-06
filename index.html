@@ -5,23 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>JUGG SHOP</title>
-<meta name="description" content="Витрина JUGG SHOP: жидкости, одноразки, поды, снюс и расходники. Только 18+.">
+<meta name="description" content="Витрина JUGG SHOP: жидкости, одноразки, поды, снюс и расходники. Бесплатная доставка по Златоусту. Только 18+.">
 <link rel="icon" href="icon.jpg">
 <link rel="preload" href="InterDisplay-Black.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <div id="app">
   <header class="hero">
     <img src="hero.jpg" alt="JUGG SHOP" class="hero__logo">
-    <p class="hero__sub">Доставка бесплатно. Самовывоз — адрес пришлёт менеджер.</p>
+    <p class="hero__sub"><b>Бесплатная доставка</b> по Златоусту</p>
   </header>
+
+  <button class="tt" id="topTeaser" hidden></button>
 
   <div class="bar" id="bar">
     <label class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-      <input id="q" type="search" placeholder="Найти вкус или модель" autocomplete="off" enterkeyhint="search">
+      <input id="q" type="search" placeholder="Поиск по всем вкусам и моделям" autocomplete="off" enterkeyhint="search">
     </label>
     <nav class="chips" id="chips" aria-label="Разделы"></nav>
   </div>
@@ -57,7 +59,18 @@
   </section>
 </div>
 
-<!-- корзина и оформление -->
+<!-- топ покупателей -->
+<div class="page" id="top" aria-hidden="true">
+  <div class="page__head">
+    <button class="back" data-back aria-label="Назад">←</button>
+    <h2>Топ покупателей</h2><span></span>
+  </div>
+  <p class="muted small">По сумме доставленных заказов.</p>
+  <div id="topList"></div>
+  <div class="page__pad"></div>
+</div>
+
+<!-- корзина -->
 <div class="page" id="cart" aria-hidden="true">
   <div class="page__head">
     <button class="back" data-back aria-label="Назад">←</button>
@@ -69,42 +82,54 @@
   <div class="page__pad"></div>
 </div>
 
+<!-- оформление -->
 <div class="page" id="checkout" aria-hidden="true">
   <div class="page__head">
     <button class="back" data-back aria-label="Назад">←</button>
-    <h2>Оформление</h2><span></span>
+    <h2>Доставка</h2><span></span>
   </div>
-  <div class="seg" id="methodSeg" role="radiogroup" aria-label="Способ получения">
-    <button role="radio" data-m="pickup" aria-checked="true">Самовывоз</button>
-    <button role="radio" data-m="delivery" aria-checked="false">Доставка</button>
+
+  <div class="free">
+    <div class="free__big chrome">0 ₽</div>
+    <div class="free__t"><b>Доставка бесплатно</b><span>Привезём по Златоусту. Курьер позвонит перед приездом.</span></div>
   </div>
-  <p class="muted small" id="mNote"></p>
-  <label class="field" id="fAddr"><span>Адрес доставки</span>
-    <textarea id="addr" rows="2" maxlength="300" placeholder="Улица, дом, подъезд, квартира"></textarea></label>
-  <label class="field" id="fPhone"><span>Телефон для курьера</span>
+
+  <label class="field"><span>Адрес доставки</span>
+    <textarea id="addr" rows="2" maxlength="300" placeholder="Улица, дом, подъезд, квартира" autocomplete="street-address"></textarea></label>
+  <p class="addr-status" id="addrStatus" role="status"></p>
+  <div class="map" id="map"><p class="map__load">Загружаем карту Златоуста…</p></div>
+  <p class="muted small map__hint">Нажми на карту, чтобы поставить точку. <span id="zonesNote"></span></p>
+
+  <label class="field"><span>Телефон для курьера</span>
     <input id="phone" type="tel" maxlength="30" placeholder="+7 900 000-00-00" autocomplete="tel"></label>
   <label class="field"><span>Комментарий</span>
-    <textarea id="comment" rows="2" maxlength="300" placeholder="Например, удобное время"></textarea></label>
-  <h3 class="co__h">Оплата</h3>
+    <textarea id="comment" rows="2" maxlength="300" placeholder="Например, удобное время или код домофона"></textarea></label>
+
+  <h3 class="co__h">Оплата курьеру</h3>
   <div class="seg" id="paySeg" role="radiogroup" aria-label="Способ оплаты">
     <button role="radio" data-p="cash" aria-checked="true">Наличными</button>
     <button role="radio" data-p="transfer" aria-checked="false">Переводом</button>
   </div>
   <div class="pay" id="payCash">
     <div class="fan" id="fan" role="radiogroup" aria-label="Купюра для сдачи"></div>
+    <button class="nochange" role="radio" aria-checked="true">Без сдачи</button>
     <p class="muted small pay__note" id="cashNote"></p>
   </div>
   <div class="pay" id="payCard" hidden>
-    <div class="jcard" id="jcard">
-      <img src="hero.jpg" alt="" class="jcard__logo">
-      <span class="jcard__chip" aria-hidden="true"></span>
-      <span class="jcard__num" aria-hidden="true">••••  ••••  ••••  ••••</span>
-      <span class="jcard__foot"><span>JUGG SHOP</span><b id="jcardSum"></b></span>
+    <div class="jcard-wrap">
+      <div class="jcard" id="jcard">
+        <span class="jcard__holo" aria-hidden="true"></span>
+        <img src="hero.jpg" alt="" class="jcard__logo">
+        <span class="jcard__chip" aria-hidden="true"></span>
+        <span class="jcard__num" aria-hidden="true">••••  ••••  ••••  ••••</span>
+        <span class="jcard__foot"><span>JUGG SHOP</span><b id="jcardSum"></b></span>
+        <span class="jcard__glare" aria-hidden="true"></span>
+      </div>
     </div>
-    <p class="muted small pay__note">Номер карты для перевода пришлёт менеджер, когда подтвердит заказ.</p>
+    <p class="muted small pay__note">Наклони телефон 😉 Номер карты для перевода пришлёт курьер или менеджер.</p>
   </div>
+
   <div class="summary" id="summary"></div>
-  <p class="muted small">После заказа менеджер напишет тебе в Telegram.</p>
   <p class="err" id="coErr" role="alert"></p>
   <div class="page__pad"></div>
 </div>
@@ -113,9 +138,12 @@
   <div class="done">
     <div class="done__mark chrome">✓</div>
     <h2>Заказ отправлен</h2>
-    <p class="muted">Бот пришлёт номер заказа и статусы в чат. Менеджер скоро напишет.</p>
+    <p class="muted">Бот пришлёт номер заказа, а курьер — сообщение, когда возьмёт заказ. Доставка бесплатная.</p>
   </div>
 </div>
+
+<!-- панели админа и курьера -->
+<div class="panel" id="panel" hidden></div>
 
 <!-- 18+ -->
 <div class="gate" id="gate" hidden>
@@ -131,6 +159,9 @@
 <button class="cta" id="cta" hidden></button>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=3"></script>
+<script src="inflate.js?v=4"></script>
+<script src="map.js?v=4"></script>
+<script src="panels.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

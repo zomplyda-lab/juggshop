@@ -24,11 +24,6 @@
    "id": "parts",
    "title": "Расходники",
    "emoji": "🔧"
-  },
-  {
-   "id": "hookah",
-   "title": "Кальян",
-   "emoji": "🌫"
   }
  ],
  "products": [
@@ -98,51 +93,51 @@
     },
     {
      "name": "Нектарин вишня · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Персик с кислинкой · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ананас кокос · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Черника брусника · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ежевика с кислинкой · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Абрикос груша · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Киви алоэ · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Малина клюква · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Яблочный скитлс · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Киви арбуз · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Слива лимонад · 10%",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Клубника с кислинкой · 10%",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -236,39 +231,39 @@
    "variants": [
     {
      "name": "Земляника черника хубба бубба",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кислый земляничный чупа чупс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Виноградная жвачка",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Вишневый тик так",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ягодная жвачка",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кислый скиттлс черешня",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Смородиновый холлс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ежевика виноград ментос",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Жвачка с кислой малиной",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -360,31 +355,31 @@
    "variants": [
     {
      "name": "Ягодный микс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ледяная кола спелый персик",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Мохито",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Смородина малина",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Бабл гам",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Фруктовые леденцы",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Мята",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -402,15 +397,15 @@
    "variants": [
     {
      "name": "Hot Peach",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Spicy Mango",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Berry Melon",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -431,7 +426,7 @@
    "variants": [
     {
      "name": "Микс вкусов",
-     "stock": null
+     "stock": 0
     }
    ],
    "tiers": [
@@ -479,31 +474,31 @@
    "variants": [
     {
      "name": "Ягодный скитлс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Черная смородина содовая",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Тропический",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Дикие ягоды",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ягодный йогурт",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Вишня кола",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Сладкая мята",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -523,27 +518,27 @@
    "variants": [
     {
      "name": "Кола лесные ягоды",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кислое яблоко с ежевикой",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Смородина личи",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кислая вишня смородина",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Виноград смородина мята",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кислый вишневый холлс",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -562,31 +557,31 @@
    "variants": [
     {
      "name": "Лесные ягоды",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Малина-кола",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Виноград чупа-чупс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Фруктовый скитлс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ягодный энергетик",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Клубника киви",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Тёмная вишня",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -604,43 +599,43 @@
    "variants": [
     {
      "name": "Виноградная фрутелла",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Черника вишня",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Вишневая кола",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Энергетик лесные ягоды",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Клубничный мохито",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Черная смородина",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Фруктовый скитлс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ягодный морс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кислый виноградный чупа чупс",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Персик земляника",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -658,27 +653,27 @@
    "variants": [
     {
      "name": "Манго персик арбуз",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Персик ягода",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Клубника киви",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Виноград лёд",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ежевика",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Мексиканское манго лёд",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -739,27 +734,27 @@
    "variants": [
     {
      "name": "Peach Lemon Cherry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cranberry Ice",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Grape Ice",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Mango Peach Watermelon",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Mix Berry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Strawberry Banana",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -776,47 +771,47 @@
    "variants": [
     {
      "name": "Starfruit or Calamansi",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cherry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Raspberry Yogurt",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cherry Peach Lemon",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Lemon Orange",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Strawberry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Watermelon",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Mango Peach Pineapple",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cranberry Grapes",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Apple Lime Mint",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Strawberry Banana",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -833,35 +828,35 @@
    "variants": [
     {
      "name": "Blueberry Raspberry Ice",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Strawberry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cola Haribo",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Turbo Bubble Gum",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Grape Soda",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Mango Lychee",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Apple Lemonade",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Lemon Pop Candy",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -879,55 +874,55 @@
    "variants": [
     {
      "name": "Redbull (Оригинал)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Redbull (Ирга)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Redbull (Кокос и ягоды)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Redbull (Тропические фрукты)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Redbull (Черника, ваниль)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Adrenaline (Оригинал)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Monster (Оригинал)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Monster (Java)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Monster (Белый)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Monster (Juiced)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Redbull XS",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Adrenaline XS",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Berry Mix XS",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -945,59 +940,59 @@
    "variants": [
     {
      "name": "Perry Perry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Exotic Mania",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Bubble Gum",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ice Mint",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Mamba",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Appletini",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Fantasy",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Passion Fruit Strawberry",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cherry Pepper",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Forest Berries",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Spearmint",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Freeze Breeze",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Raspberry Lemon Rush",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Apple Currant",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1015,19 +1010,19 @@
    "variants": [
     {
      "name": "Малина",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Черника",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кокос",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Арбузная жвачка",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1046,11 +1041,11 @@
    "variants": [
     {
      "name": "Siberia мятный табак",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Odens мятный табак",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1068,19 +1063,19 @@
    "variants": [
     {
      "name": "Tropic Mix",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Energy",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Bubble Gum",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cherry",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1098,35 +1093,35 @@
    "variants": [
     {
      "name": "Бабл гам",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кокос",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Кактус",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Персик",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Ментол",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Голубика",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Клубника",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Вишня",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1148,23 +1143,23 @@
    "variants": [
     {
      "name": "Black",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Sunset Red",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Silver",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Sapphire Blue",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Midnight Red",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1228,19 +1223,19 @@
    "variants": [
     {
      "name": "Sakura",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Blue",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Grey",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Aqua",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1260,27 +1255,27 @@
    "variants": [
     {
      "name": "Ink",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Prism",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Carbon-Fiber",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Diamond-Shaped",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Leather",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Indigo",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1300,35 +1295,35 @@
    "variants": [
     {
      "name": "Aurora Blue",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cosmic Black",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Pearl White",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Silk Green",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Slate Black",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Silk Brown",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Azure Flow (лимитка)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Scarlet Flow (лимитка)",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1345,7 +1340,7 @@
    "variants": [
     {
      "name": "Цвет уточню у менеджера",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1415,35 +1410,35 @@
    "variants": [
     {
      "name": "Белая кожа",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Розовая кожа",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Flowing Blue",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Titanium Silver",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Pastel Crystal",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Sky Blue",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cool Black (лимитка)",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "Cool Pink (лимитка)",
-     "stock": null
+     "stock": 0
     }
    ]
   },
@@ -1462,11 +1457,11 @@
    "variants": [
     {
      "name": "0.4 Ом",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "0.6 Ом",
-     "stock": null
+     "stock": 0
     }
    ],
    "pack": {
@@ -1490,11 +1485,11 @@
    "variants": [
     {
      "name": "K4",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "K5",
-     "stock": null
+     "stock": 0
     }
    ],
    "pack": {
@@ -1518,40 +1513,21 @@
    "variants": [
     {
      "name": "0.15 Ом B series",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "0.2 Ом B series",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "0.25 Ом Z series",
-     "stock": null
+     "stock": 0
     },
     {
      "name": "0.4 Ом B series",
-     "stock": null
+     "stock": 0
     }
    ]
-  },
-  {
-   "id": "hookah",
-   "cat": "hookah",
-   "name": "Табак для кальяна",
-   "price": 70,
-   "image": "hookah.jpg",
-   "specs": [
-    "Только от трёх штук",
-    "Вкусы — уточни у менеджера"
-   ],
-   "variants_title": "Вариант",
-   "variants": [
-    {
-     "name": "Ассорти (вкус уточню)",
-     "stock": null
-    }
-   ],
-   "min_qty": 3
   }
  ]
 }
