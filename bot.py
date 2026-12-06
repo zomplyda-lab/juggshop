@@ -220,7 +220,7 @@ def photo_ref(name):
 
 
 def remember_photo(name, msg):
-    if msg and msg.get("photo") and name not in FILE_IDS:
+    if msg and msg.get("photo") and name not in FILE_IDS and os.path.exists(os.path.join(IMAGES, name)):
         FILE_IDS[name] = msg["photo"][-1]["file_id"]
         save_json(FILEIDS_PATH, FILE_IDS)
 
