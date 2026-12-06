@@ -50,7 +50,7 @@ fi
 
 mkdir -p "$DIR/bot/images" "$DIR/bot/data"
 cp "$DIR/repo/bot.py" "$DIR/repo/catalog.json" "$DIR/repo/zones.json" "$DIR/bot/"
-cp "$DIR/repo/"*.jpg "$DIR/bot/images/"
+cp "$DIR/repo/"*.jpg "$DIR/repo/"*.png "$DIR/bot/images/"
 
 # 4. Настройки (создаются один раз; при обновлении не трогаются)
 if [ "$KEEP_CONFIG" -eq 0 ]; then
@@ -107,7 +107,7 @@ set -e
 D=/opt/juggshop
 git -C $D/repo pull --ff-only
 cp $D/repo/bot.py $D/repo/catalog.json $D/repo/zones.json $D/bot/
-cp $D/repo/*.jpg $D/bot/images/
+cp $D/repo/*.jpg $D/repo/*.png $D/bot/images/
 systemctl restart juggshop
 echo "Бот обновлён и перезапущен."
 EOF
