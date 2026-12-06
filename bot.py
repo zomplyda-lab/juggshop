@@ -1,0 +1,1720 @@
+# -*- coding: utf-8 -*-
+"""
+JUUG SHOP — Telegram-бот магазина + данные для Mini App (витрина, админка, кабинет курьера).
+Чистый Python 3.8+, без сторонних библиотек.  Запуск: python bot.py  (или start.bat)
+"""
+import base64
+import html
+import json
+import math
+import mimetypes
+import os
+import re
+import sys
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import zlib
+from datetime import datetime, timedelta
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(BASE, "data")
+IMAGES = os.path.join(BASE, "images")
+os.makedirs(DATA, exist_ok=True)
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
+# ───────────────────────── хранилище ─────────────────────────
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def save_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+CONFIG = load_json(os.path.join(BASE, "config.json"), {})
+TOKEN = (CONFIG.get("bot_token") or "").strip()
+SHOP = CONFIG.get("shop", {})
+SHOP_NAME = SHOP.get("name", "JUUG SHOP")
+PER_ITEM = int(CONFIG.get("courier_per_item", 100))     # курьеру с каждой проданной штуки
+SHIFT_FEE = int(CONFIG.get("courier_shift_fee", 600))   # курьеру за выход (смену)
+
+STATE_PATH = os.path.join(DATA, "state.json")
+ORDERS_PATH = os.path.join(DATA, "orders.json")
+STOCK_PATH = os.path.join(DATA, "stock.json")
+FILEIDS_PATH = os.path.join(DATA, "file_ids.json")
+
+STATE = load_json(STATE_PATH, {})
+STATE.setdefault("users", {})
+STATE.setdefault("admins", [])
+STATE.setdefault("couriers", {})
+STATE.setdefault("offset", 0)
+ORDERS = load_json(ORDERS_PATH, {"next": 1001, "items": {}})
+# заказы от прошлых версий бота — дописываем недостающие поля
+for _o in ORDERS.get("items", {}).values():
+    for _k, _v in (("courier", None), ("msgs", []), ("geo", None), ("comment", ""), ("pay", None),
+                   ("change", 0), ("address", ""), ("username", None), ("phone", ""), ("name", "")):
+        _o.setdefault(_k, _v)
+STOCK = load_json(STOCK_PATH, {})          # "pid:vi" -> {"off": bool, "stock": int}
+FILE_IDS = load_json(FILEIDS_PATH, {})
+ZONES = load_json(os.path.join(BASE, "zones.json"), {"zones": []}).get("zones", [])
+
+CATALOG, PRODUCTS, CATS = {}, {}, {}
+
+
+def load_catalog():
+    global CATALOG, PRODUCTS, CATS
+    CATALOG = load_json(os.path.join(BASE, "catalog.json"), {"categories": [], "products": []})
+    PRODUCTS = {p["id"]: p for p in CATALOG["products"]}
+    CATS = {c["id"]: c for c in CATALOG["categories"]}
+
+
+load_catalog()
+
+
+def catalog_version():
+    return "%d-%d" % (len(CATALOG["products"]), sum(len(p["variants"]) for p in CATALOG["products"]))
+
+
+def persist():
+    save_json(STATE_PATH, STATE)
+    save_json(ORDERS_PATH, ORDERS)
+    save_json(STOCK_PATH, STOCK)
+
+
+def admins():
+    ids = set(int(x) for x in CONFIG.get("admin_ids", []) if str(x).strip())
+    ids |= set(int(x) for x in STATE.get("admins", []))
+    return ids
+
+
+def couriers():
+    return STATE["couriers"]
+
+
+def is_courier(uid):
+    return str(uid) in couriers()
+
+
+def user(uid):
+    u = STATE["users"].setdefault(str(uid), {})
+    u.setdefault("cart", [])
+    u.setdefault("orders", [])
+    return u
+
+
+def short_name(frm):
+    first = (frm.get("first_name") or "").strip()
+    last = (frm.get("last_name") or "").strip()
+    name = first or ("@" + frm["username"] if frm.get("username") else "Покупатель")
+    if last:
+        name += " " + last[0] + "."
+    return name[:24]
+
+
+# ───────────────────────── Telegram API ─────────────────────────
+_opener = None
+
+
+def opener():
+    global _opener
+    if _opener is None:
+        handlers = []
+        proxy = (CONFIG.get("proxy") or "").strip()
+        if proxy:
+            handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        _opener = urllib.request.build_opener(*handlers)
+    return _opener
+
+
+class TgError(Exception):
+    pass
+
+
+def api(method, params=None, files=None, timeout=40):
+    url = "https://api.telegram.org/bot%s/%s" % (TOKEN, method)
+    params = dict(params or {})
+    for k, val in list(params.items()):
+        if isinstance(val, (dict, list)):
+            params[k] = json.dumps(val, ensure_ascii=False)
+        elif val is None:
+            del params[k]
+    if files:
+        boundary = uuid.uuid4().hex
+        body = bytearray()
+        for k, val in params.items():
+            body += ("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n"
+                     % (boundary, k, val)).encode("utf-8")
+        for field, path in files.items():
+            name = os.path.basename(path)
+            ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            with open(path, "rb") as f:
+                content = f.read()
+            body += ("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\n"
+                     "Content-Type: %s\r\n\r\n" % (boundary, field, name, ctype)).encode("utf-8")
+            body += content + b"\r\n"
+        body += ("--%s--\r\n" % boundary).encode()
+        req = urllib.request.Request(url, data=bytes(body),
+                                     headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
+    else:
+        req = urllib.request.Request(url, data=urllib.parse.urlencode(params).encode("utf-8"))
+    try:
+        with opener().open(req, timeout=timeout) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            res = json.loads(e.read().decode("utf-8"))
+        except Exception:
+            raise TgError("HTTP %s" % e.code)
+    if not res.get("ok"):
+        raise TgError(res.get("description", "unknown error"))
+    return res["result"]
+
+
+_LAST_ERR = {"nm": False}
+
+
+def safe(method, params=None, files=None):
+    """Вызов API без падения бота; запоминает ошибку «message is not modified»."""
+    _LAST_ERR["nm"] = False
+    try:
+        return api(method, params, files)
+    except TgError as e:
+        if "message is not modified" in str(e):
+            _LAST_ERR["nm"] = True
+        else:
+            log("API %s: %s" % (method, e))
+        return None
+    except Exception as e:
+        log("API %s: %s" % (method, e))
+        return None
+
+
+def log(*a):
+    print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def photo_ref(name):
+    if name in FILE_IDS:
+        return FILE_IDS[name], None
+    path = os.path.join(IMAGES, name)
+    if not os.path.exists(path):
+        path = os.path.join(IMAGES, "logo.jpg")
+    return "attach://photo", {"photo": path}
+
+
+def remember_photo(name, msg):
+    if msg and msg.get("photo") and name not in FILE_IDS:
+        FILE_IDS[name] = msg["photo"][-1]["file_id"]
+        save_json(FILEIDS_PATH, FILE_IDS)
+
+
+# ───────────────────────── утилиты ─────────────────────────
+def esc(s):
+    return html.escape(str(s), quote=False)
+
+
+def rub(n):
+    return "{:,}".format(int(n)).replace(",", " ") + " ₽"
+
+
+def btn(text, data=None, url=None):
+    b = {"text": text}
+    if url:
+        b["url"] = url
+    else:
+        b["callback_data"] = data
+    return b
+
+
+def kb(rows):
+    return {"inline_keyboard": [r for r in rows if r]}
+
+
+def variant_state(pid, vi):
+    """(скрыт?, остаток). Остаток всегда число."""
+    p = PRODUCTS[pid]
+    base = p["variants"][vi]
+    st = STOCK.get("%s:%d" % (pid, vi), {})
+    stock = st.get("stock", base.get("stock"))
+    stock = 0 if stock is None else int(stock)
+    return bool(st.get("off", False)), stock
+
+
+def variant_available(pid, vi):
+    off, stock = variant_state(pid, vi)
+    return (not off) and stock > 0
+
+
+def available_variants(pid):
+    return [i for i in range(len(PRODUCTS[pid]["variants"])) if variant_available(pid, i)]
+
+
+def set_stock(pid, vi, stock=None, off=None):
+    ent = STOCK.setdefault("%s:%d" % (pid, vi), {})
+    if stock is not None:
+        ent["stock"] = max(0, int(stock))
+    if off is not None:
+        ent["off"] = bool(off)
+
+
+def change_stock(pid, vi, delta):
+    if pid not in PRODUCTS or vi >= len(PRODUCTS[pid]["variants"]):
+        return
+    _, stock = variant_state(pid, vi)
+    set_stock(pid, vi, stock=stock + delta)
+
+
+def price_for(p, qty):
+    if p.get("tiers"):
+        unit = p["price"]
+        for mn, up in sorted(p["tiers"], key=lambda t: -t[0]):
+            if qty >= mn:
+                unit = up
+                break
+        return unit * qty
+    if p.get("pack"):
+        q, pp = p["pack"]["qty"], p["pack"]["price"]
+        return (qty // q) * pp + (qty % q) * p["price"]
+    return p["price"] * qty
+
+
+def min_qty(p):
+    return int(p.get("min_qty", 1))
+
+
+def price_label(p):
+    if p.get("tiers"):
+        return "от %s" % rub(min(t[1] for t in p["tiers"]))
+    return rub(p["price"])
+
+
+def lines_of(items):
+    out = []
+    for it in items:
+        p = PRODUCTS.get(it["pid"])
+        if not p or it["vi"] >= len(p["variants"]):
+            continue
+        out.append((it, p, p["variants"][it["vi"]]["name"], price_for(p, it["qty"])))
+    return out
+
+
+def cart_total(u):
+    lines = lines_of(u["cart"])
+    return sum(l[0]["qty"] for l in lines), sum(l[3] for l in lines)
+
+
+# ───────────────────────── зона доставки ─────────────────────────
+def _dist_m(lat1, lon1, lat2, lon2):
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def blocked_zone(address="", geo=None):
+    """Название зоны, куда не возим, или None."""
+    low = (address or "").lower().replace("ё", "е")
+    for z in ZONES:
+        for pat in z.get("kw", []):
+            try:
+                if re.search(pat.replace("ё", "е"), low):
+                    return z["name"]
+            except re.error:
+                if pat in low:
+                    return z["name"]
+    if geo and len(geo) == 2:
+        try:
+            lat, lon = float(geo[0]), float(geo[1])
+            for z in ZONES:
+                if z.get("lat") is not None and z.get("r"):
+                    if _dist_m(lat, lon, z["lat"], z["lon"]) <= z["r"]:
+                        return z["name"]
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def zone_names():
+    return ", ".join(z["name"] for z in ZONES)
+
+
+# ───────────────────────── статусы и заказы ─────────────────────────
+STATUS = {
+    "new": "🆕 Новый",
+    "taken": "🛵 Курьер взял",
+    "delivering": "🚗 Курьер в пути",
+    "done": "🏁 Доставлен",
+    "canceled": "❌ Отменён",
+    # старые статусы из прошлой версии
+    "accepted": "✅ Принят", "ready": "📦 Собран",
+}
+ACTIVE = ("new", "taken", "delivering", "accepted", "ready")
+
+
+def order_ts(o):
+    if o.get("ts"):
+        return float(o["ts"])
+    try:  # старые заказы: "дд.мм ЧЧ:ММ"
+        d = datetime.strptime(o["date"] + " " + str(datetime.now().year), "%d.%m %H:%M %Y")
+        if d > datetime.now() + timedelta(days=1):
+            d = d.replace(year=d.year - 1)
+        return d.timestamp()
+    except Exception:
+        return 0.0
+
+
+def items_count(o):
+    return sum(int(it.get("qty", 0)) for it in o.get("items", []))
+
+
+def items_short(o, limit=120):
+    parts = []
+    for it, p, vname, _ in lines_of(o.get("items", [])):
+        parts.append("%s %s×%d" % (p["name"], vname, it["qty"]))
+    s = "; ".join(parts)
+    return s if len(s) <= limit else s[:limit - 1] + "…"
+
+
+def courier_name(cuid):
+    c = couriers().get(str(cuid))
+    return c["name"] if c else "курьер"
+
+
+def pay_line(co):
+    if co.get("pay") == "transfer":
+        return "💳 Переводом"
+    if co.get("pay") == "cash":
+        ch = co.get("change") or 0
+        return "💵 Наличными" + (", сдача с %s" % rub(ch) if ch else ", без сдачи")
+    return ""
+
+
+def order_summary(items, co):
+    lines = lines_of(items)
+    n = sum(l[0]["qty"] for l in lines)
+    total = sum(l[3] for l in lines)
+    out = ["• %s — %s × %d = %s" % (esc(p["name"]), esc(v), it["qty"], rub(sm)) for it, p, v, sm in lines]
+    out.append("")
+    out.append("🚚 Доставка: <b>бесплатно</b>")
+    if co.get("address"):
+        out.append("Адрес: <b>%s</b>" % esc(co["address"]))
+    if co.get("phone"):
+        out.append("Телефон: <b>%s</b>" % esc(co["phone"]))
+    if pay_line(co):
+        out.append("Оплата: <b>%s</b>" % pay_line(co))
+    if co.get("comment"):
+        out.append("Комментарий: %s" % esc(co["comment"]))
+    out.append("")
+    out.append("Итого: <b>%d шт · %s</b>" % (n, rub(total)))
+    return "\n".join(out)
+
+
+def check_stock(items):
+    for it, p, vname, _ in lines_of(items):
+        off, stock = variant_state(p["id"], it["vi"])
+        if off or stock < it["qty"]:
+            if off or stock <= 0:
+                return "«%s — %s» закончился." % (p["name"], vname)
+            return "«%s — %s»: осталось только %d шт." % (p["name"], vname, stock)
+    return None
+
+
+def place_order(uid, frm, items, co):
+    """Создаёт заказ. Возвращает dict заказа или строку-ошибку."""
+    lines = lines_of(items)
+    if not lines:
+        return "Корзина пустая."
+    err = check_stock(items)
+    if err:
+        return err
+    if not co.get("address"):
+        return "Не указан адрес доставки."
+    z = blocked_zone(co.get("address"), co.get("geo"))
+    if z:
+        return "В район «%s» доставка не работает. Укажи другой адрес." % z
+    total = sum(l[3] for l in lines)
+    oid = ORDERS["next"]
+    ORDERS["next"] += 1
+    o = {"id": oid, "uid": uid, "name": short_name(frm), "username": frm.get("username"),
+         "date": datetime.now().strftime("%d.%m %H:%M"), "ts": time.time(),
+         "items": [{"pid": it["pid"], "vi": it["vi"], "qty": it["qty"]} for it, _, _, _ in lines],
+         "total": total, "count": sum(l[0]["qty"] for l in lines),
+         "method": "delivery", "address": co.get("address"), "phone": co.get("phone"),
+         "geo": co.get("geo"), "comment": co.get("comment"), "pay": co.get("pay"), "change": co.get("change"),
+         "status": "new", "courier": None, "msgs": []}
+    o["summary"] = order_summary(o["items"], co)
+    ORDERS["items"][str(oid)] = o
+    for it in o["items"]:
+        change_stock(it["pid"], it["vi"], -it["qty"])
+    user(uid)["orders"].append(oid)
+    notify_new_order(o)
+    return o
+
+
+# ── карточки заказа ──
+def order_card_text(o, for_courier=False):
+    who = esc(o["name"])
+    if o.get("username"):
+        who += " (@%s)" % esc(o["username"])
+    head = "<b>🧾 Заказ №%s</b> · %s\n%s" % (o["id"], o["date"], STATUS.get(o["status"], o["status"]))
+    if o.get("courier"):
+        head += " · 🛵 %s" % esc(courier_name(o["courier"]))
+    body = "\n\n👤 <a href=\"tg://user?id=%s\">%s</a>\n\n%s" % (o["uid"], who, o["summary"])
+    if for_courier:
+        body += "\n\n💰 Тебе за заказ: <b>%s</b>" % rub(items_count(o) * PER_ITEM)
+    return head + body
+
+
+def admin_card_kb(o):
+    oid = o["id"]
+    rows = []
+    if o["status"] in ACTIVE:
+        crow = []
+        for cuid, c in couriers().items():
+            if str(o.get("courier")) == cuid:
+                continue
+            crow.append(btn(("🟢 " if c.get("on") else "⚪️ ") + c["name"][:14], "Aa:%s:%s" % (oid, cuid)))
+            if len(crow) == 2:
+                rows.append(crow)
+                crow = []
+        if crow:
+            rows.append(crow)
+        if o.get("courier"):
+            rows.append([btn("↩️ Снять курьера", "Aa:%s:0" % oid)])
+        rows.append([btn("🏁 Доставлен", "Ao:%s:done" % oid), btn("❌ Отменить", "Ao:%s:canceled" % oid)])
+    if o.get("username"):
+        rows.append([btn("💬 Написать клиенту", url="https://t.me/" + o["username"])])
+    return kb(rows)
+
+
+def courier_offer_kb(o):
+    return kb([[btn("🛵 Взять заказ", "Ct:%s" % o["id"])]])
+
+
+def courier_mine_kb(o):
+    oid = o["id"]
+    rows = []
+    if o["status"] == "taken":
+        rows.append([btn("🚗 Выехал", "Cg:%s" % oid)])
+    if o["status"] in ("taken", "delivering"):
+        rows.append([btn("✅ Доставлен", "Cd:%s" % oid)])
+        rows.append([btn("↩️ Отказаться", "Cr:%s" % oid)])
+    if o.get("username"):
+        rows.append([btn("💬 Написать клиенту", url="https://t.me/" + o["username"])])
+    return kb(rows)
+
+
+def send_card(chat_id, o, kind):
+    if kind == "a":
+        text, markup = order_card_text(o), admin_card_kb(o)
+    elif kind == "m":
+        text, markup = order_card_text(o, True), courier_mine_kb(o)
+    else:
+        text, markup = order_card_text(o, True), courier_offer_kb(o)
+    r = safe("sendMessage", {"chat_id": chat_id, "text": text, "parse_mode": "HTML",
+                             "reply_markup": markup, "disable_web_page_preview": True})
+    if r:
+        o.setdefault("msgs", []).append([chat_id, r["message_id"], kind])
+
+
+def refresh_cards(o):
+    """Обновляет все отправленные карточки заказа (у админов и курьеров)."""
+    keep = []
+    for chat_id, mid, kind in o.get("msgs", []):
+        if kind == "a":
+            text, markup = order_card_text(o), admin_card_kb(o)
+        elif kind == "c":  # предложение курьеру
+            if o["status"] == "new" and not o.get("courier"):
+                text, markup = order_card_text(o, True), courier_offer_kb(o)
+            elif str(o.get("courier")) == str(chat_id):
+                text, markup = order_card_text(o, True), courier_mine_kb(o)
+                kind = "m"
+            else:
+                why = "взял %s" % esc(courier_name(o["courier"])) if o.get("courier") else STATUS.get(o["status"], "")
+                text, markup = "Заказ №%s — %s." % (o["id"], why), kb([])
+        else:  # "m" — заказ этого курьера
+            if str(o.get("courier")) == str(chat_id):
+                text, markup = order_card_text(o, True), courier_mine_kb(o)
+            elif o["status"] == "new" and not o.get("courier"):
+                text, markup = order_card_text(o, True), courier_offer_kb(o)
+                kind = "c"
+            elif o["status"] in ("done", "canceled"):
+                text, markup = "Заказ №%s — %s." % (o["id"], STATUS.get(o["status"])), kb([])
+            else:
+                text, markup = "Заказ №%s передан другому курьеру." % o["id"], kb([])
+        safe("editMessageText", {"chat_id": chat_id, "message_id": mid, "text": text, "parse_mode": "HTML",
+                                 "reply_markup": markup, "disable_web_page_preview": True})
+        keep.append([chat_id, mid, kind])
+    o["msgs"] = keep
+
+
+def notify_new_order(o):
+    targets = set(admins())
+    if CONFIG.get("orders_chat_id"):
+        targets.add(int(CONFIG["orders_chat_id"]))
+    if not targets:
+        log("ВНИМАНИЕ: нет админов — заказ №%s никому не отправлен. Напиши боту /admin <пароль>" % o["id"])
+    for t in targets:
+        send_card(t, o, "a")
+    for cuid, c in couriers().items():
+        if c.get("on"):
+            send_card(int(cuid), o, "c")
+
+
+CUSTOMER_TEXT = {
+    "taken": "🛵 Курьер <b>%s</b> взял твой заказ №%s.",
+    "delivering": "🚗 Курьер <b>%s</b> выехал с заказом №%s.",
+    "done": "🏁 Заказ №%s доставлен. Спасибо, что выбрал %s 🖤",
+    "canceled": "❌ Заказ №%s отменён. Вопросы — @%s",
+    "new": "↩️ Заказ №%s снова ищет курьера.",
+}
+
+
+def tell_customer(o, st):
+    if st in ("taken", "delivering"):
+        text = CUSTOMER_TEXT[st] % (esc(courier_name(o.get("courier"))), o["id"])
+    elif st == "done":
+        text = CUSTOMER_TEXT[st] % (o["id"], esc(SHOP_NAME))
+    elif st == "canceled":
+        text = CUSTOMER_TEXT[st] % (o["id"], SHOP.get("pickup_contact", "Juug_shopp"))
+    elif st == "new":
+        text = CUSTOMER_TEXT[st] % o["id"]
+    else:
+        return
+    rm = None
+    if st == "done" and SHOP.get("reviews_url"):
+        rm = kb([[btn("⭐️ Оставить отзыв", url=SHOP["reviews_url"])]])
+    safe("sendMessage", {"chat_id": o["uid"], "text": text, "parse_mode": "HTML", "reply_markup": rm})
+
+
+def set_status(o, st, quiet=False):
+    """Меняет статус с учётом остатков; возвращает True, если что-то поменялось."""
+    if st not in STATUS or o["status"] == st:
+        return False
+    if o["status"] in ("done", "canceled") and st in ACTIVE:
+        return False  # закрытые заказы не переоткрываем
+    if st == "canceled":
+        for it in o["items"]:
+            change_stock(it["pid"], it["vi"], it["qty"])
+    if st == "done":
+        o["done_ts"] = time.time()
+    if st == "new":
+        o["courier"] = None
+    o["status"] = st
+    refresh_cards(o)
+    if not quiet:
+        tell_customer(o, st)
+    return True
+
+
+def assign(o, cuid, by_admin=True):
+    """Назначает курьера (cuid=0 — снять). True, если поменялось."""
+    if o["status"] not in ACTIVE:
+        return False
+    cuid = str(cuid) if cuid else None
+    if cuid and cuid not in couriers():
+        return False
+    if str(o.get("courier")) == str(cuid) or (not cuid and not o.get("courier")):
+        return False
+    o["courier"] = int(cuid) if cuid else None
+    if cuid:
+        if o["status"] in ("new", "accepted", "ready"):
+            o["status"] = "taken"
+        has_card = any(str(m[0]) == cuid and m[2] in ("c", "m") for m in o.get("msgs", []))
+        refresh_cards(o)
+        if not has_card:
+            send_card(int(cuid), o, "m")
+            if by_admin:
+                safe("sendMessage", {"chat_id": int(cuid), "text": "📌 Тебе назначен заказ №%s." % o["id"]})
+        tell_customer(o, "taken")
+    else:
+        o["status"] = "new"
+        refresh_cards(o)
+        tell_customer(o, "new")
+    return True
+
+
+# ───────────────────────── статистика ─────────────────────────
+def _periods():
+    now = datetime.now()
+    day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"d": day0.timestamp(), "w": (day0 - timedelta(days=6)).timestamp(),
+            "m": day0.replace(day=1).timestamp(), "a": 0}
+
+
+def shop_stats():
+    per = _periods()
+    out = {k: [0, 0] for k in per}
+    for o in ORDERS["items"].values():
+        if o["status"] == "canceled":
+            continue
+        ts = order_ts(o)
+        for k, t0 in per.items():
+            if ts >= t0:
+                out[k][0] += 1
+                if o["status"] == "done":
+                    out[k][1] += int(o["total"])
+    return out
+
+
+def courier_stats(cuid):
+    """{период: [выходы, штук, заказов, продал на]} + история."""
+    cuid = str(cuid)
+    per = _periods()
+    c = couriers().get(cuid, {})
+    days = c.get("days", [])
+    out = {k: [0, 0, 0, 0] for k in per}
+    for dstr in days:
+        try:
+            ts = datetime.strptime(dstr, "%Y-%m-%d").timestamp()
+        except ValueError:
+            continue
+        for k, t0 in per.items():
+            if ts >= t0:
+                out[k][0] += 1
+    hist = []
+    for o in ORDERS["items"].values():
+        if str(o.get("courier")) != cuid or o["status"] != "done":
+            continue
+        ts = float(o.get("done_ts") or order_ts(o))
+        n = items_count(o)
+        for k, t0 in per.items():
+            if ts >= t0:
+                out[k][1] += n
+                out[k][2] += 1
+                out[k][3] += int(o["total"])
+        hist.append((ts, o["id"], n, int(o["total"])))
+    hist.sort(reverse=True)
+    return out, [[i, datetime.fromtimestamp(ts).strftime("%d.%m %H:%M"), n, t] for ts, i, n, t in hist[:12]]
+
+
+def earned(row):
+    return row[0] * SHIFT_FEE + row[1] * PER_ITEM
+
+
+def top_buyers(limit=10):
+    agg = {}
+    for o in ORDERS["items"].values():
+        if o["status"] != "done":
+            continue
+        a = agg.setdefault(o["uid"], [o.get("name") or "Покупатель", 0])
+        a[0] = o.get("name") or a[0]
+        a[1] += int(o["total"])
+    rows = sorted(agg.values(), key=lambda r: -r[1])[:limit]
+    return [[n, s] for n, s in rows]
+
+
+# ───────────────────────── данные для Mini App ─────────────────────────
+def pack(obj):
+    raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    co = zlib.compressobj(9, zlib.DEFLATED, -15)
+    data = co.compress(raw) + co.flush()
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def stock_matrix():
+    rows = []
+    for p in CATALOG["products"]:
+        row = []
+        for i in range(len(p["variants"])):
+            off, stock = variant_state(p["id"], i)
+            row.append(-1 if off else stock)
+        rows.append(row)
+    return rows
+
+
+def order_row_admin(o):
+    return [o["id"], o["status"], int(o["courier"] or 0), int(o["total"]), items_count(o),
+            (o.get("address") or "")[:90], (o.get("phone") or "")[:20], (o.get("name") or "")[:20],
+            o["date"], items_short(o, 90), "t" if o.get("pay") == "transfer" else "c", int(o.get("change") or 0)]
+
+
+def build_payload(role, uid, trim=0):
+    d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10)}
+    if role == "a":
+        act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
+        keep = max(3, 15 - trim * 4)
+        d["o"] = [order_row_admin(o) for o in act[-keep:]]
+        d["oc"] = len(act)
+        cr = []
+        for cuid, c in couriers().items():
+            st, _ = courier_stats(cuid)
+            cr.append([int(cuid), c["name"][:20], 1 if c.get("on") else 0, st["d"][2], st["d"][1], earned(st["d"])])
+        d["cr"] = cr
+        d["st"] = shop_stats()
+        d["rate"] = [PER_ITEM, SHIFT_FEE]
+    elif role == "k":
+        c = couriers().get(str(uid), {"name": "Курьер"})
+        st, hist = courier_stats(uid)
+        d["me"] = {"on": 1 if c.get("on") else 0, "n": c.get("name", "")}
+        d["e"] = st
+        d["h"] = hist[:max(4, 12 - trim * 3)]
+        keep = max(3, 10 - trim * 3)
+        av = sorted((o for o in ORDERS["items"].values() if o["status"] == "new" and not o.get("courier")),
+                    key=lambda o: o["id"])[-keep:]
+        d["av"] = [[o["id"], int(o["total"]), items_count(o), (o.get("address") or "")[:90], o["date"],
+                    items_short(o, 80)] for o in av]
+        my = sorted((o for o in ORDERS["items"].values()
+                     if str(o.get("courier")) == str(uid) and o["status"] in ACTIVE), key=lambda o: o["id"])
+        d["my"] = [order_row_admin(o) for o in my[-keep:]]
+        d["rate"] = [PER_ITEM, SHIFT_FEE]
+    return d
+
+
+def webapp_base():
+    return (CONFIG.get("webapp_url") or "").strip()
+
+
+def webapp_url(role, uid):
+    base = webapp_base()
+    sep = "&" if "?" in base else "?"
+    for trim in range(5):
+        url = base + sep + "m=%s&d=%s&t=%d" % (role, pack(build_payload(role, uid, trim)), int(time.time() // 60))
+        if len(url) <= 3800:
+            return url
+    return url
+
+
+def keyboard_for(uid):
+    if not webapp_base():
+        return None
+    rows = []
+    if uid in admins():
+        rows.append([{"text": "⚙️ Админка", "web_app": {"url": webapp_url("a", uid)}}])
+    if is_courier(uid):
+        on = couriers()[str(uid)].get("on")
+        rows.append([{"text": "🛵 Кабинет курьера", "web_app": {"url": webapp_url("k", uid)}}])
+        rows.append([{"text": "🔴 Закончить смену" if on else "🟢 Начать смену"}])
+    rows.append([{"text": "🛍 Витрина", "web_app": {"url": webapp_url("c", uid)}}])
+    if uid in admins() or is_courier(uid):
+        rows.append([{"text": "🔄 Обновить панель"}])
+    return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
+
+
+def send_keyboard(uid, text=None, silent=False):
+    """Присылает (обновляет) кнопки внизу чата со свежими данными."""
+    try:
+        markup = keyboard_for(uid)
+    except Exception:
+        traceback.print_exc()
+        markup = None
+    if not markup:
+        if text:
+            safe("sendMessage", {"chat_id": uid, "text": text, "parse_mode": "HTML"})
+        return
+    u = user(uid)
+    r = safe("sendMessage", {"chat_id": uid, "parse_mode": "HTML", "reply_markup": markup,
+                             "disable_notification": silent,
+                             "text": text or "🛍 <b>Витрина</b> открывается кнопкой внизу 👇"})
+    if r:
+        if u.get("kbmid"):
+            safe("deleteMessage", {"chat_id": uid, "message_id": u["kbmid"]})
+        u["kbmid"] = r["message_id"]
+
+
+def refresh_staff_keyboards(text="🔄 Данные в панели обновлены.", skip=None):
+    """Тихо обновляет панели админов и курьеров (кнопки со свежими данными)."""
+    for uid in set(admins()) | set(int(c) for c in couriers()):
+        if uid != skip:
+            send_keyboard(uid, text, silent=True)
+
+
+# ───────────────────────── экраны в чате (меню без витрины) ─────────────────────────
+def contacts_block():
+    return "🚚 Доставка по %s — <b>бесплатно</b>\n💬 Вопросы — @%s" % (
+        "Златоусту", SHOP.get("pickup_contact", "Juug_shopp"))
+
+
+def screen_age():
+    cap = ("<b>%s</b>\n\n🔞 Этот бот только для совершеннолетних.\n"
+           "Подтверди, что тебе уже исполнилось <b>18 лет</b>." % esc(SHOP_NAME))
+    return "logo.jpg", cap, kb([[btn("✅ Мне есть 18", "age:y")], [btn("Мне нет 18", "age:n")]])
+
+
+def screen_home(u):
+    n, total = cart_total(u)
+    cap = ["<b>🖤 %s</b>" % esc(SHOP_NAME),
+           "<i>%s</i>" % esc(SHOP.get("tagline", "Жидкости · одноразки · поды · снюс · расходники")), ""]
+    if n:
+        cap += ["🛒 В корзине: <b>%d шт · %s</b>" % (n, rub(total)), ""]
+    cap.append(contacts_block())
+    if webapp_base():
+        cap += ["", "✨ Витрина с фото, поиском и топом покупателей — кнопка <b>🛍 Витрина</b> внизу чата"]
+    if SHOP.get("announcement"):
+        cap += ["", "📣 " + esc(SHOP["announcement"])]
+    rows = [[btn("🛍 Каталог", "cat")],
+            [btn("🛒 Корзина" + (" · %d" % n if n else ""), "cart"), btn("📦 Мои заказы", "orders")],
+            [btn("🏆 Топ покупателей", "top"), btn("ℹ️ Доставка", "info")]]
+    if SHOP.get("reviews_url"):
+        rows.append([btn("⭐️ Отзывы", url=SHOP["reviews_url"]),
+                     btn("💬 Менеджер", url="https://t.me/" + SHOP.get("pickup_contact", "Juug_shopp"))])
+    if int(u.get("_id", 0)) in admins():
+        rows.append([btn("⚙️ Наличие (в чате)", "A")])
+    return "logo.jpg", "\n".join(cap), kb(rows)
+
+
+def screen_categories(u):
+    rows, pair = [], []
+    for c in CATALOG["categories"]:
+        items = [p for p in CATALOG["products"] if p["cat"] == c["id"] and available_variants(p["id"])]
+        if not items:
+            continue
+        pair.append(btn("%s %s · %d" % (c["emoji"], c["title"], len(items)), "c:" + c["id"]))
+        if len(pair) == 2:
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    n, _ = cart_total(u)
+    rows.append([btn("← Меню", "home"), btn("🛒 Корзина" + (" · %d" % n if n else ""), "cart")])
+    return "logo.jpg", "<b>🛍 Каталог</b>\n\nВыбирай раздел 👇", kb(rows)
+
+
+def screen_category(u, cid):
+    c = CATS.get(cid)
+    if not c:
+        return screen_categories(u)
+    rows = [[btn("%s · %s" % (p["name"], price_label(p)), "p:" + p["id"])]
+            for p in CATALOG["products"] if p["cat"] == cid and available_variants(p["id"])]
+    n, _ = cart_total(u)
+    rows.append([btn("← Разделы", "cat"), btn("🛒 Корзина" + (" · %d" % n if n else ""), "cart")])
+    return "logo.jpg", "<b>%s %s</b>\n\nВыбери позицию 👇" % (c["emoji"], esc(c["title"])), kb(rows)
+
+
+def screen_product(u, pid):
+    p = PRODUCTS.get(pid)
+    if not p:
+        return screen_categories(u)
+    cap = ["<b>🪒 %s</b>" % esc(p["name"]), "<i>%s</i>" % esc(CATS.get(p["cat"], {}).get("title", "")), "",
+           "💳 <b>%s</b>" % price_label(p)]
+    if p.get("pack"):
+        cap.append("📦 Пачка %d шт — <b>%s</b>" % (p["pack"]["qty"], rub(p["pack"]["price"])))
+    if p.get("tiers"):
+        cap += ["", "<blockquote>" + "\n".join("от %d шт — %s/шт" % (mn, rub(up))
+                                                for mn, up in sorted(p["tiers"])) + "</blockquote>"]
+    if p.get("specs"):
+        cap += ["", "<blockquote>" + "\n".join("✦ " + esc(s) for s in p["specs"]) + "</blockquote>"]
+    avail = available_variants(pid)
+    rows = []
+    if avail:
+        cap += ["", "👇 <b>%s</b> — выбирай:" % esc(p.get("variants_title", "Вкусы"))]
+        pair = []
+        for i in avail:
+            _, stock = variant_state(pid, i)
+            label = p["variants"][i]["name"] + (" · ост. %d" % stock if stock <= 3 else "")
+            pair.append(btn(label, "v:%s:%d:%d" % (pid, i, min_qty(p))))
+            if len(pair) == 2 or len(label) > 18:
+                rows.append(pair)
+                pair = []
+        if pair:
+            rows.append(pair)
+    else:
+        cap += ["", "😔 Сейчас нет в наличии"]
+    n, _ = cart_total(u)
+    rows.append([btn("← Назад", "c:" + p["cat"]), btn("🛒 Корзина" + (" · %d" % n if n else ""), "cart")])
+    return p["image"], "\n".join(cap)[:1024], kb(rows)
+
+
+def in_cart(u, pid, vi):
+    return sum(it["qty"] for it in u["cart"] if it["pid"] == pid and it["vi"] == vi)
+
+
+def screen_qty(u, pid, vi, qty):
+    p = PRODUCTS.get(pid)
+    if not p or vi >= len(p["variants"]):
+        return screen_categories(u)
+    var = p["variants"][vi]
+    _, stock = variant_state(pid, vi)
+    room = max(0, stock - in_cart(u, pid, vi))
+    mq = min_qty(p)
+    qty = max(mq, min(qty, room)) if room >= mq else mq
+    total = price_for(p, qty)
+    cap = ["<b>🪒 %s</b>" % esc(p["name"]),
+           "%s: <b>%s</b>" % (esc(p.get("variants_title", "Вкус")).rstrip("ы").rstrip("а"), esc(var["name"])), "",
+           "Количество: <b>%d шт</b>" % qty, "Сумма: <b>%s</b>" % rub(total),
+           "<i>В наличии: %d шт%s</i>" % (stock, (", в корзине уже %d" % in_cart(u, pid, vi)) if in_cart(u, pid, vi) else "")]
+    if p.get("pack") and qty < p["pack"]["qty"]:
+        cap.append("<i>💡 Возьми %d шт — будет %s</i>" % (p["pack"]["qty"], rub(p["pack"]["price"])))
+    step = 5 if p.get("tiers") else 1
+    rows = []
+    if room >= mq:
+        rows.append([btn("➖", "v:%s:%d:%d" % (pid, vi, max(mq, qty - step))), btn("%d шт" % qty, "noop"),
+                     btn("➕", "v:%s:%d:%d" % (pid, vi, qty + step))])
+        rows.append([btn("🛒 В корзину · %s" % rub(total), "add:%s:%d:%d" % (pid, vi, qty))])
+    else:
+        cap.append("\n⚠️ Больше этого вкуса нет — всё уже в корзине.")
+    rows.append([btn("← К выбору", "p:" + pid)])
+    return p["image"], "\n".join(cap), kb(rows)
+
+
+def screen_cart(u):
+    lines = lines_of(u["cart"])
+    if not lines:
+        return "logo.jpg", "<b>🛒 Корзина</b>\n\nПока пусто. Загляни в каталог 👇", kb(
+            [[btn("🛍 Каталог", "cat")], [btn("← Меню", "home")]])
+    cap = ["<b>🛒 Корзина</b>", ""]
+    rows = []
+    for idx, (it, p, vname, sm) in enumerate(lines):
+        cap.append("<b>%d.</b> %s — %s\n     %d шт = <b>%s</b>" % (idx + 1, esc(p["name"]), esc(vname), it["qty"], rub(sm)))
+        step = 5 if p.get("tiers") else 1
+        rows.append([btn("%d. %s" % (idx + 1, vname[:16]), "noop"), btn("➖", "ci:%d:-%d" % (idx, step)),
+                     btn("➕", "ci:%d:+%d" % (idx, step)), btn("✕", "ci:%d:x" % idx)])
+    n, total = cart_total(u)
+    cap += ["", "🚚 Доставка: <b>бесплатно</b>", "Итого: <b>%d шт · %s</b>" % (n, rub(total))]
+    caption = "\n".join(cap)
+    if len(caption) > 1024:
+        caption = caption[:990] + "\n…\nИтого: <b>%s</b>" % rub(total)
+    rows.append([btn("✅ Оформить доставку · %s" % rub(total), "co")])
+    rows.append([btn("🛍 Ещё товары", "cat"), btn("🗑 Очистить", "clr")])
+    rows.append([btn("← Меню", "home")])
+    return "logo.jpg", caption, kb(rows)
+
+
+def screen_ask(text, back="cart", skip=None):
+    rows = []
+    if skip:
+        rows.append([btn("Пропустить →", skip)])
+    rows.append([btn("← Назад", back)])
+    return "logo.jpg", text, kb(rows)
+
+
+def screen_pay(u):
+    cap = "<b>💳 Оплата</b>\n\nКак будешь платить курьеру?"
+    rows = [[btn("💵 Наличными", "co:p:cash"), btn("💳 Переводом", "co:p:transfer")], [btn("← Корзина", "cart")]]
+    return "logo.jpg", cap, kb(rows)
+
+
+def screen_change(u):
+    _, total = cart_total(u)
+    rows, row = [], []
+    for b in (100, 200, 500, 1000, 2000, 5000):
+        if b >= total:
+            row.append(btn("%s" % rub(b), "co:ch:%d" % b))
+            if len(row) == 3:
+                rows.append(row)
+                row = []
+    if row:
+        rows.append(row)
+    rows.append([btn("Без сдачи", "co:ch:0")])
+    return "logo.jpg", "<b>💵 Наличными</b>\n\nС какой купюры нужна сдача? (к оплате %s)" % rub(total), kb(rows)
+
+
+def screen_confirm(u):
+    co = u.get("co", {})
+    cap = "<b>📝 Проверь заказ</b>\n\n" + order_summary(u["cart"], co)
+    rows = [[btn("✅ Подтвердить заказ", "co:ok")], [btn("✏️ Комментарий", "co:cm"), btn("← Корзина", "cart")]]
+    return "logo.jpg", cap[:1024], kb(rows)
+
+
+def screen_orders(u):
+    ids = u.get("orders", [])[-7:][::-1]
+    if not ids:
+        return "logo.jpg", "<b>📦 Мои заказы</b>\n\nЗаказов пока нет.", kb(
+            [[btn("🛍 Каталог", "cat")], [btn("← Меню", "home")]])
+    cap = ["<b>📦 Мои заказы</b>", ""]
+    for oid in ids:
+        o = ORDERS["items"].get(str(oid))
+        if o:
+            cap.append("<b>№%s</b> · %s · %s\n%s" % (oid, o["date"], rub(o["total"]), STATUS.get(o["status"], o["status"])))
+    return "logo.jpg", "\n".join(cap)[:1024], kb([[btn("← Меню", "home")]])
+
+
+def screen_info(u):
+    cap = ("<b>ℹ️ Доставка</b>\n\n🚚 Доставляем по Златоусту <b>бесплатно</b>.\n"
+           "⛔️ Не возим в: %s.\n\n💳 Оплата курьеру — наличными или переводом.\n\n%s"
+           "\n\n🔞 Продажа только лицам старше 18 лет." % (esc(zone_names()), contacts_block()))
+    return "logo.jpg", cap, kb([[btn("← Меню", "home")]])
+
+
+def screen_top(u):
+    rows = top_buyers(10)
+    medals = ["🥇", "🥈", "🥉"]
+    cap = ["<b>🏆 Топ покупателей</b>", ""]
+    if not rows:
+        cap.append("Пока пусто — стань первым!")
+    for i, (n, s) in enumerate(rows):
+        cap.append("%s %s — <b>%s</b>" % (medals[i] if i < 3 else "%d." % (i + 1), esc(n), rub(s)))
+    return "logo.jpg", "\n".join(cap), kb([[btn("← Меню", "home")]])
+
+
+def screen_promo(u):
+    return screen_home(u)
+
+
+# ── наличие в чате (запасной вариант для админа) ──
+def screen_admin(u):
+    cap = "<b>⚙️ Наличие в чате</b>\n\nУдобнее — в Mini App: кнопка <b>⚙️ Админка</b> внизу.\nЗдесь можно быстро скрыть вкус или поправить остаток."
+    rows = [[btn("%s %s" % (c["emoji"], c["title"]), "Asc:" + c["id"])] for c in CATALOG["categories"]]
+    rows.append([btn("← Меню", "home")])
+    return "logo.jpg", cap, kb(rows)
+
+
+def screen_admin_stock_cat(u, cid):
+    rows = [[btn(p["name"], "Asp:" + p["id"])] for p in CATALOG["products"] if p["cat"] == cid]
+    rows.append([btn("← Разделы", "A")])
+    return "logo.jpg", "<b>🗂 Наличие</b>\n\nВыбери товар:", kb(rows)
+
+
+def screen_admin_stock_product(u, pid):
+    p = PRODUCTS[pid]
+    rows = []
+    for i, var in enumerate(p["variants"]):
+        off, stock = variant_state(pid, i)
+        mark = "🔴" if (off or stock <= 0) else "🟢"
+        rows.append([btn("%s %s · %d" % (mark, var["name"], stock), "Ast:%s:%d" % (pid, i)),
+                     btn("−1", "Asd:%s:%d:-1" % (pid, i)), btn("+1", "Asd:%s:%d:1" % (pid, i)),
+                     btn("+10", "Asd:%s:%d:10" % (pid, i))])
+    rows.append([btn("← Товары", "Asc:" + p["cat"])])
+    cap = "<b>%s</b>\n\nНазвание — скрыть/показать. Кнопки — поправить остаток.\n🟢 в наличии · 🔴 нет" % esc(p["name"])
+    return p["image"], cap, kb(rows)
+
+
+# ───────────────────────── показ экрана ─────────────────────────
+def show(uid, scr, new=False):
+    photo, caption, markup = scr
+    u = user(uid)
+    mid = u.get("mid")
+    if mid and not new:
+        if u.get("photo") == photo:
+            r = safe("editMessageCaption", {"chat_id": uid, "message_id": mid, "caption": caption,
+                                            "parse_mode": "HTML", "reply_markup": markup})
+            if r is not None or _LAST_ERR["nm"]:
+                return
+        else:
+            media_val, files = photo_ref(photo)
+            media = {"type": "photo", "media": media_val, "caption": caption, "parse_mode": "HTML"}
+            r = safe("editMessageMedia", {"chat_id": uid, "message_id": mid, "media": media,
+                                          "reply_markup": markup}, files)
+            if r is not None:
+                remember_photo(photo, r)
+                u["photo"] = photo
+                return
+    media_val, files = photo_ref(photo)
+    params = {"chat_id": uid, "caption": caption, "parse_mode": "HTML", "reply_markup": markup}
+    if files:
+        r = safe("sendPhoto", params, files)
+    else:
+        params["photo"] = media_val
+        r = safe("sendPhoto", params)
+    if r is None:
+        r = safe("sendMessage", {"chat_id": uid, "text": caption, "parse_mode": "HTML", "reply_markup": markup})
+    if r:
+        remember_photo(photo, r)
+        if mid:
+            safe("deleteMessage", {"chat_id": uid, "message_id": mid})
+        u["mid"] = r["message_id"]
+        u["photo"] = photo
+
+
+def toast(cq_id, text=None, alert=False):
+    safe("answerCallbackQuery", {"callback_query_id": cq_id, "text": text, "show_alert": alert})
+
+
+# ───────────────────────── действия курьера ─────────────────────────
+def start_shift(uid):
+    c = couriers()[str(uid)]
+    c["on"] = True
+    today = datetime.now().strftime("%Y-%m-%d")
+    if today not in c.setdefault("days", []):
+        c["days"].append(today)
+
+
+def courier_take(uid, o):
+    if o["status"] != "new" or o.get("courier"):
+        return "Этот заказ уже взял другой курьер."
+    if not couriers()[str(uid)].get("on"):
+        start_shift(uid)
+    o["courier"] = int(uid)
+    o["status"] = "taken"
+    o["taken_ts"] = time.time()
+    refresh_cards(o)
+    if not any(str(m[0]) == str(uid) for m in o.get("msgs", [])):
+        send_card(int(uid), o, "m")
+    tell_customer(o, "taken")
+    return None
+
+
+def courier_owns(uid, o):
+    return str(o.get("courier")) == str(uid) and o["status"] in ACTIVE
+
+
+# ───────────────────────── обработка нажатий ─────────────────────────
+def handle_callback(cq):
+    uid = cq["from"]["id"]
+    u = user(uid)
+    u["_id"] = uid
+    data = cq.get("data", "")
+    msg = cq.get("message") or {}
+    is_admin = uid in admins()
+
+    # ── карточки заказов (админ) ──
+    if data.startswith("Ao:") or data.startswith("Aa:"):
+        if not is_admin:
+            return toast(cq["id"], "Нет доступа")
+        kind, oid, arg = data.split(":")
+        o = ORDERS["items"].get(oid)
+        if not o:
+            return toast(cq["id"], "Заказ не найден")
+        changed = set_status(o, arg) if kind == "Ao" else assign(o, int(arg))
+        persist()
+        toast(cq["id"], "Готово" if changed else "Без изменений")
+        return
+
+    # ── карточки заказов (курьер) ──
+    if data[:3] in ("Ct:", "Cg:", "Cd:", "Cr:"):
+        if not is_courier(uid):
+            return toast(cq["id"], "Ты не курьер. Напиши /courier пароль", True)
+        o = ORDERS["items"].get(data[3:])
+        if not o:
+            return toast(cq["id"], "Заказ не найден")
+        k = data[:2]
+        if k == "Ct":
+            err = courier_take(uid, o)
+            note = err or "Заказ твой! За него: %s" % rub(items_count(o) * PER_ITEM)
+        elif not courier_owns(uid, o):
+            note = "Это не твой заказ"
+        elif k == "Cg":
+            set_status(o, "delivering")
+            note = "Удачной дороги 🚗"
+        elif k == "Cd":
+            set_status(o, "done")
+            note = "+%s 💰" % rub(items_count(o) * PER_ITEM)
+        else:
+            assign(o, 0, by_admin=False)
+            note = "Заказ вернулся в общий список"
+        persist()
+        toast(cq["id"], note, alert=k == "Ct" and bool(note) and note.startswith("Этот"))
+        return
+
+    if data == "noop":
+        return toast(cq["id"])
+
+    if data.startswith("age:"):
+        if data == "age:y":
+            u["age_ok"] = True
+            toast(cq["id"], "Добро пожаловать 🖤")
+            send_keyboard(uid)
+            show(uid, screen_home(u), new=bool(webapp_base()))
+        else:
+            u["age_denied"] = True
+            toast(cq["id"])
+            safe("editMessageCaption", {"chat_id": uid, "message_id": msg.get("message_id"),
+                                        "caption": "Извини, бот доступен только с 18 лет."})
+        persist()
+        return
+
+    if u.get("age_denied"):
+        return toast(cq["id"], "Доступ только с 18 лет", True)
+    if not u.get("age_ok"):
+        toast(cq["id"])
+        return show(uid, screen_age())
+
+    note, scr = None, None
+    if data == "home":
+        u.pop("await", None)
+        scr = screen_home(u)
+    elif data == "cat":
+        scr = screen_categories(u)
+    elif data.startswith("c:"):
+        scr = screen_category(u, data[2:])
+    elif data.startswith("p:"):
+        scr = screen_product(u, data[2:])
+    elif data.startswith("v:"):
+        _, pid, vi, q = data.split(":")
+        vi, q = int(vi), int(q)
+        if pid in PRODUCTS and vi < len(PRODUCTS[pid]["variants"]) and not variant_available(pid, vi):
+            note, scr = "Этого уже нет в наличии 😔", screen_product(u, pid)
+        else:
+            scr = screen_qty(u, pid, vi, q)
+    elif data.startswith("add:"):
+        _, pid, vi, q = data.split(":")
+        vi, q = int(vi), int(q)
+        p = PRODUCTS.get(pid)
+        if p and vi < len(p["variants"]) and variant_available(pid, vi):
+            _, stock = variant_state(pid, vi)
+            q = min(q, stock - in_cart(u, pid, vi))
+            if q < min_qty(p):
+                note = "Больше нет в наличии — всё уже в корзине"
+            else:
+                for it in u["cart"]:
+                    if it["pid"] == pid and it["vi"] == vi:
+                        it["qty"] += q
+                        break
+                else:
+                    u["cart"].append({"pid": pid, "vi": vi, "qty": q})
+                n, total = cart_total(u)
+                note = "✅ Добавлено! В корзине %d шт · %s" % (n, rub(total))
+            scr = screen_product(u, pid)
+        else:
+            note, scr = "Этого уже нет в наличии 😔", screen_categories(u)
+    elif data == "cart":
+        u.pop("await", None)
+        scr = screen_cart(u)
+    elif data.startswith("ci:"):
+        _, idx, op = data.split(":")
+        idx = int(idx)
+        lines = lines_of(u["cart"])
+        if 0 <= idx < len(lines):
+            it, p = lines[idx][0], lines[idx][1]
+            if op == "x":
+                u["cart"].remove(it)
+            else:
+                nq = it["qty"] + int(op)
+                _, stock = variant_state(p["id"], it["vi"])
+                if nq < min_qty(p):
+                    u["cart"].remove(it)
+                elif nq > stock:
+                    note = "Больше нет в наличии (всего %d шт)" % stock
+                else:
+                    it["qty"] = nq
+        scr = screen_cart(u)
+    elif data == "clr":
+        u["cart"] = []
+        note, scr = "Корзина очищена", screen_cart(u)
+    elif data == "co":
+        if not u["cart"]:
+            scr = screen_cart(u)
+        else:
+            err = check_stock(u["cart"])
+            if err:
+                note, scr = err, screen_cart(u)
+            else:
+                u["co"] = {"method": "delivery"}
+                u["await"] = "address"
+                scr = screen_ask("<b>🚚 Доставка — бесплатно</b>\n\nНапиши в чат <b>адрес в Златоусте</b>: улица, дом, "
+                                 "подъезд, квартира 👇\n\n⛔️ Не возим в: %s." % esc(zone_names()), back="cart")
+    elif data.startswith("co:p:"):
+        u.setdefault("co", {})["pay"] = data[5:]
+        if data[5:] == "cash":
+            scr = screen_change(u)
+        else:
+            u["co"]["change"] = 0
+            u["await"] = "comment"
+            scr = screen_ask("Есть комментарий к заказу? Напиши или жми «Пропустить».", back="cart", skip="co:sk")
+    elif data.startswith("co:ch:"):
+        u.setdefault("co", {})["change"] = int(data[6:])
+        u["await"] = "comment"
+        scr = screen_ask("Есть комментарий к заказу? Напиши или жми «Пропустить».", back="cart", skip="co:sk")
+    elif data == "co:sk":
+        u.pop("await", None)
+        scr = screen_confirm(u)
+    elif data == "co:cm":
+        u["await"] = "comment"
+        scr = screen_ask("✏️ Напиши комментарий к заказу 👇", back="co:sk")
+    elif data == "co:ok":
+        res = place_order(uid, cq["from"], u["cart"], u.get("co", {}))
+        if isinstance(res, str):
+            toast(cq["id"], res, True)
+            persist()
+            return show(uid, screen_cart(u))
+        u["cart"] = []
+        u.pop("co", None)
+        u.pop("await", None)
+        toast(cq["id"], "Заказ оформлен!")
+        persist()
+        cap = ("<b>🎉 Заказ №%s оформлен!</b>\n\n%s\n\nКурьер скоро свяжется с тобой. "
+               "Статус заказа будет приходить сюда." % (res["id"], res["summary"]))
+        show(uid, ("logo.jpg", cap[:1024], kb([[btn("📦 Мои заказы", "orders")], [btn("← Меню", "home")]])))
+        refresh_staff_keyboards("🆕 Новый заказ №%s — данные в панели обновлены." % res["id"])
+        return
+    elif data == "orders":
+        scr = screen_orders(u)
+    elif data == "info":
+        scr = screen_info(u)
+    elif data == "top":
+        scr = screen_top(u)
+    elif data == "promo":
+        scr = screen_promo(u)
+    elif data.startswith("A"):
+        if not is_admin:
+            return toast(cq["id"], "Нет доступа")
+        if data == "A":
+            scr = screen_admin(u)
+        elif data.startswith("Asc:"):
+            scr = screen_admin_stock_cat(u, data[4:])
+        elif data.startswith("Asp:"):
+            scr = screen_admin_stock_product(u, data[4:])
+        elif data.startswith("Ast:"):
+            _, pid, vi = data.split(":")
+            off, stock = variant_state(pid, int(vi))
+            set_stock(pid, int(vi), off=not off)
+            scr = screen_admin_stock_product(u, pid)
+        elif data.startswith("Asd:"):
+            _, pid, vi, d = data.split(":")
+            change_stock(pid, int(vi), int(d))
+            scr = screen_admin_stock_product(u, pid)
+    if scr is None:
+        scr = screen_home(u)
+    toast(cq["id"], note)
+    show(uid, scr)
+    persist()
+
+
+# ───────────────────────── данные из Mini App ─────────────────────────
+def handle_webapp_order(m, u, uid, d):
+    raw = d.get("i")
+    if not isinstance(raw, list) or not 0 < len(raw) <= 60:
+        send_keyboard(uid, "Не получилось прочитать заказ из витрины. Попробуй ещё раз 🙏")
+        return
+    items = []
+    for row in raw:
+        try:
+            pid, vi, qty = str(row[0]), int(row[1]), int(row[2])
+        except Exception:
+            continue
+        p = PRODUCTS.get(pid)
+        if not p or not (0 <= vi < len(p["variants"])) or not (min_qty(p) <= qty <= 999):
+            continue
+        for it in items:
+            if it["pid"] == pid and it["vi"] == vi:
+                it["qty"] += qty
+                break
+        else:
+            items.append({"pid": pid, "vi": vi, "qty": qty})
+    if not items:
+        send_keyboard(uid, "В заказе не нашлось доступных товаров. Открой витрину заново 👇")
+        return
+    co = {"method": "delivery", "address": str(d.get("a", ""))[:300].strip(),
+          "phone": str(d.get("ph", ""))[:40].strip() or None}
+    geo = d.get("geo")
+    if isinstance(geo, list) and len(geo) == 2:
+        try:
+            co["geo"] = [round(float(geo[0]), 6), round(float(geo[1]), 6)]
+        except (TypeError, ValueError):
+            pass
+    if str(d.get("c", "")).strip():
+        co["comment"] = str(d.get("c"))[:300].strip()
+    co["pay"] = "transfer" if d.get("p") == "t" else "cash"
+    try:
+        ch = int(d.get("ch") or 0)
+    except Exception:
+        ch = 0
+    co["change"] = ch if (co["pay"] == "cash" and ch in (100, 200, 500, 1000, 2000, 5000)) else 0
+    res = place_order(uid, m["from"], items, co)
+    if isinstance(res, str):
+        send_keyboard(uid, "😔 " + esc(res) + "\nОткрой витрину заново — наличие обновится 👇")
+        persist()
+        return
+    note = ""
+    try:
+        if int(d.get("t", res["total"])) != res["total"]:
+            note = "\n<i>Сумма пересчитана по актуальным ценам.</i>"
+    except Exception:
+        pass
+    send_keyboard(uid, ("<b>🎉 Заказ №%s оформлен!</b>\n\n%s%s\n\nКурьер скоро свяжется с тобой. "
+                        "Статус заказа будет приходить сюда." % (res["id"], res["summary"], note))[:4000])
+    persist()
+    refresh_staff_keyboards("🆕 Новый заказ №%s — данные в панели обновлены." % res["id"], skip=uid)
+
+
+def handle_admin_batch(uid, d):
+    if uid not in admins():
+        return send_keyboard(uid, "Нет доступа к админке.")
+    report = []
+    stock_rows = d.get("s") or []
+    if stock_rows:
+        if d.get("cv") != catalog_version():
+            report.append("⚠️ Остатки не сохранены: каталог в витрине и в боте отличается. "
+                          "Загрузите одинаковый catalog.json в оба места.")
+        else:
+            n = 0
+            for row in stock_rows:
+                try:
+                    pi, vi, val = int(row[0]), int(row[1]), int(row[2])
+                    p = CATALOG["products"][pi]
+                    if not 0 <= vi < len(p["variants"]):
+                        continue
+                except (Exception,):
+                    continue
+                if val < 0:
+                    set_stock(p["id"], vi, off=True)
+                else:
+                    set_stock(p["id"], vi, stock=min(val, 99999), off=False)
+                n += 1
+            report.append("📦 Остатки обновлены: %d позиций." % n)
+    for row in d.get("oc") or []:
+        try:
+            o = ORDERS["items"].get(str(int(row[0])))
+            if o and assign(o, int(row[1] or 0)):
+                report.append("🛵 №%s → %s" % (o["id"], courier_name(o["courier"]) if o.get("courier") else "без курьера"))
+        except (Exception,):
+            continue
+    for row in d.get("os") or []:
+        try:
+            o = ORDERS["items"].get(str(int(row[0])))
+            if o and set_status(o, str(row[1])):
+                report.append("🧾 №%s: %s" % (o["id"], STATUS.get(o["status"])))
+        except (Exception,):
+            continue
+    for cuid in d.get("rc") or []:
+        c = couriers().pop(str(cuid), None)
+        if c:
+            report.append("🗑 Курьер %s удалён." % c["name"])
+            send_keyboard(int(cuid), "Ты больше не курьер %s." % esc(SHOP_NAME))
+    persist()
+    send_keyboard(uid, "<b>✅ Сохранено</b>\n" + ("\n".join(report) if report else "Изменений не было."))
+    refresh_staff_keyboards(skip=uid)
+
+
+def handle_courier_batch(uid, d):
+    if not is_courier(uid):
+        return send_keyboard(uid, "Ты не курьер. Напиши /courier пароль")
+    report = []
+    c = couriers()[str(uid)]
+    if d.get("sh") == 1 and not c.get("on"):
+        start_shift(uid)
+        report.append("🟢 Смена начата (+%s за выход)." % rub(SHIFT_FEE))
+    for oid in d.get("tk") or []:
+        o = ORDERS["items"].get(str(oid))
+        if o:
+            err = courier_take(uid, o)
+            report.append(("⚠️ №%s: " % oid + err) if err else "🛵 Взял №%s (+%s)" % (oid, rub(items_count(o) * PER_ITEM)))
+    for oid in d.get("go") or []:
+        o = ORDERS["items"].get(str(oid))
+        if o and courier_owns(uid, o) and set_status(o, "delivering"):
+            report.append("🚗 №%s в пути" % oid)
+    for oid in d.get("dn") or []:
+        o = ORDERS["items"].get(str(oid))
+        if o and courier_owns(uid, o) and set_status(o, "done"):
+            report.append("✅ №%s доставлен (+%s)" % (oid, rub(items_count(o) * PER_ITEM)))
+    for oid in d.get("rl") or []:
+        o = ORDERS["items"].get(str(oid))
+        if o and courier_owns(uid, o) and assign(o, 0, by_admin=False):
+            report.append("↩️ №%s вернул в общий список" % oid)
+    if d.get("sh") == 0 and c.get("on"):
+        c["on"] = False
+        report.append("🔴 Смена закончена.")
+    persist()
+    st, _ = courier_stats(uid)
+    report.append("\n💰 Сегодня: <b>%s</b> (выход %s + %d шт × %s)" % (
+        rub(earned(st["d"])), rub(st["d"][0] * SHIFT_FEE), st["d"][1], rub(PER_ITEM)))
+    send_keyboard(uid, "<b>✅ Готово</b>\n" + "\n".join(report))
+    refresh_staff_keyboards(skip=uid)
+
+
+def handle_message(m):
+    chat = m["chat"]
+    if chat.get("type") != "private":
+        if (m.get("text") or "").startswith("/chatid"):
+            safe("sendMessage", {"chat_id": chat["id"], "text": "ID этого чата: <code>%s</code>" % chat["id"],
+                                 "parse_mode": "HTML"})
+        return
+    uid = m["from"]["id"]
+    u = user(uid)
+    u["_id"] = uid
+    text = (m.get("text") or "").strip()
+
+    if m.get("web_app_data"):
+        try:
+            d = json.loads(m["web_app_data"]["data"])
+        except Exception:
+            return send_keyboard(uid, "Не получилось прочитать данные из витрины.")
+        a = d.get("a")
+        if a == "adm":
+            return handle_admin_batch(uid, d)
+        if a == "cur":
+            return handle_courier_batch(uid, d)
+        if u.get("age_denied") or not u.get("age_ok"):
+            return
+        return handle_webapp_order(m, u, uid, d)
+
+    if text.startswith("/start"):
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        u.pop("await", None)
+        if u.get("age_denied"):
+            safe("sendMessage", {"chat_id": uid, "text": "Извини, бот доступен только с 18 лет."})
+            return
+        if u.get("age_ok"):
+            send_keyboard(uid)
+        show(uid, screen_home(u) if u.get("age_ok") else screen_age(), new=True)
+        persist()
+        return
+    if text.startswith("/id"):
+        safe("sendMessage", {"chat_id": uid, "text": "Твой ID: <code>%s</code>" % uid, "parse_mode": "HTML"})
+        return
+    if text.startswith("/admin"):
+        pw = text[6:].strip()
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        if uid not in admins():
+            if pw and pw == str(CONFIG.get("admin_password", "")).strip():
+                STATE.setdefault("admins", []).append(uid)
+                u["age_ok"] = True
+                persist()
+            else:
+                safe("sendMessage", {"chat_id": uid, "text": "Неверный пароль."})
+                return
+        send_keyboard(uid, "✅ Ты админ. Заказы будут приходить сюда.\nПанель — кнопка <b>⚙️ Админка</b> внизу.")
+        return
+    if text.startswith("/courier"):
+        pw = text[8:].strip()
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        if not is_courier(uid):
+            if pw and pw == str(CONFIG.get("courier_password", "")).strip():
+                couriers()[str(uid)] = {"name": short_name(m["from"]), "on": False, "days": []}
+                u["age_ok"] = True
+                persist()
+            else:
+                safe("sendMessage", {"chat_id": uid, "text": "Неверный пароль курьера."})
+                return
+        send_keyboard(uid, "✅ Ты курьер %s.\nНажми <b>🟢 Начать смену</b>, чтобы получать заказы. "
+                           "Заработок и заказы — в <b>🛵 Кабинете курьера</b>.\n\n"
+                           "💰 %s за выход + %s с каждой проданной штуки." % (esc(SHOP_NAME), rub(SHIFT_FEE), rub(PER_ITEM)))
+        return
+    if text.startswith("/reload") and uid in admins():
+        load_catalog()
+        safe("sendMessage", {"chat_id": uid, "text": "🔄 Каталог перечитан: %d товаров." % len(PRODUCTS)})
+        return
+    if text in ("🔄 Обновить панель", "/panel"):
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        send_keyboard(uid, "🔄 Панель обновлена.")
+        return
+    if text in ("🟢 Начать смену", "🔴 Закончить смену") and is_courier(uid):
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        c = couriers()[str(uid)]
+        if text.startswith("🟢"):
+            start_shift(uid)
+            persist()
+            send_keyboard(uid, "🟢 Смена начата. Новые заказы будут приходить сюда.")
+            waiting = [o for o in ORDERS["items"].values() if o["status"] == "new" and not o.get("courier")]
+            for o in sorted(waiting, key=lambda o: o["id"])[-5:]:
+                send_card(uid, o, "c")
+        else:
+            c["on"] = False
+            persist()
+            st, _ = courier_stats(uid)
+            send_keyboard(uid, "🔴 Смена закончена. Сегодня заработано: <b>%s</b>." % rub(earned(st["d"])))
+        persist()
+        return
+
+    if u.get("age_denied"):
+        return
+    if not u.get("age_ok"):
+        show(uid, screen_age(), new=True)
+        return
+
+    aw = u.get("await")
+    if m.get("contact") and aw == "phone":
+        u.setdefault("co", {})["phone"] = m["contact"].get("phone_number")
+        aw = "phone_done"
+    if aw == "address" and text:
+        z = blocked_zone(text)
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        if z:
+            show(uid, screen_ask("⛔️ В район «%s» доставка не работает.\n\nНапиши другой адрес в Златоусте 👇" % esc(z),
+                                 back="cart"))
+            return
+        if len(text) < 6 or not re.search(r"\d", text):
+            show(uid, screen_ask("⚠️ Похоже, в адресе ошибка: нужен <b>номер дома</b>.\n\n"
+                                 "Напиши, например: <i>ул. Ленина, 12, кв. 5</i> 👇", back="cart"))
+            return
+        u.setdefault("co", {})["address"] = text[:300]
+        u["await"] = "phone"
+        r = safe("sendMessage", {"chat_id": uid,
+                                 "text": "📱 Оставь номер, чтобы курьер мог позвонить — нажми кнопку ниже или напиши номер.",
+                                 "reply_markup": {"keyboard": [[{"text": "📱 Отправить мой номер", "request_contact": True}]],
+                                                  "resize_keyboard": True, "one_time_keyboard": True}})
+        if r:
+            u["tmp_mid"] = r["message_id"]
+        show(uid, screen_ask("<b>🚚 Доставка</b>\n\nАдрес: <b>%s</b>\n\nТеперь номер телефона 👇" % esc(text[:300]), back="co"))
+        persist()
+        return
+    if aw in ("phone", "phone_done"):
+        if aw == "phone":
+            digits = re.sub(r"\D", "", text)
+            if len(digits) < 10:
+                safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+                safe("sendMessage", {"chat_id": uid, "text": "⚠️ Это не похоже на номер. Нажми кнопку «📱 Отправить мой номер» или напиши номер полностью."})
+                return
+            u.setdefault("co", {})["phone"] = text[:40]
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        if u.get("tmp_mid"):
+            safe("deleteMessage", {"chat_id": uid, "message_id": u.pop("tmp_mid")})
+        if webapp_base():
+            send_keyboard(uid, "👌 Номер записан.")
+        else:
+            r = safe("sendMessage", {"chat_id": uid, "text": "👌", "reply_markup": {"remove_keyboard": True}})
+            if r:
+                safe("deleteMessage", {"chat_id": uid, "message_id": r["message_id"]})
+        u["await"] = None
+        show(uid, screen_pay(u))
+        persist()
+        return
+    if aw == "comment" and text:
+        u.setdefault("co", {})["comment"] = text[:300]
+        u.pop("await", None)
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        show(uid, screen_confirm(u))
+        persist()
+        return
+
+    show(uid, screen_home(u), new=True)
+    persist()
+
+
+def setup_bot():
+    me = api("getMe")
+    log("Бот запущен: @%s" % me["username"])
+    safe("setMyCommands", {"commands": [{"command": "start", "description": "🛍 Открыть магазин"},
+                                        {"command": "panel", "description": "🔄 Обновить кнопки"}]})
+    safe("setMyDescription", {"description": SHOP.get(
+        "bot_description",
+        "🖤 %s — жидкости, одноразки, поды, снюс и расходники.\nБесплатная доставка по Златоусту.\n🔞 Только 18+" % SHOP_NAME)})
+    safe("setMyShortDescription", {"short_description": "🖤 %s · бесплатная доставка · 18+" % SHOP_NAME})
+    return me
+
+
+def main():
+    if not TOKEN or "ВСТАВЬ" in TOKEN:
+        print("Открой config.json и вставь токен бота от @BotFather в поле bot_token.")
+        input("Нажми Enter, чтобы закрыть...")
+        return
+    while True:
+        try:
+            setup_bot()
+            break
+        except Exception as e:
+            log("Не удаётся подключиться к Telegram: %s. Повтор через 10 с." % e)
+            time.sleep(10)
+    offset = STATE.get("offset", 0)
+    while True:
+        try:
+            updates = api("getUpdates", {"offset": offset, "timeout": 25,
+                                         "allowed_updates": ["message", "callback_query"]}, timeout=40)
+        except Exception as e:
+            log("Сеть: %s" % e)
+            time.sleep(3)
+            continue
+        for upd in updates:
+            offset = upd["update_id"] + 1
+            STATE["offset"] = offset
+            try:
+                if "callback_query" in upd:
+                    handle_callback(upd["callback_query"])
+                elif "message" in upd:
+                    handle_message(upd["message"])
+            except Exception:
+                traceback.print_exc()
+        if updates:
+            persist()
+
+
+if __name__ == "__main__":
+    main()
