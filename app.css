@@ -275,6 +275,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
   font:600 11px/1.2 var(--body)!important;box-shadow:none!important;padding:3px 7px!important;border-radius:8px!important}
 .ztip::before{display:none}
 .leaflet-container{background:#0d0d10;font-family:var(--body)}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.35)}
 .leaflet-control-attribution{background:rgba(0,0,0,.55)!important;color:#777!important;font-size:9px!important}
 .leaflet-control-attribution a{color:#999!important}
 .leaflet-control-zoom a{background:#1d1d21!important;color:#ddd!important;border-color:#2a2a30!important}
