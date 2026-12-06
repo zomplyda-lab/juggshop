@@ -846,7 +846,7 @@ def contacts_block():
 def screen_age():
     cap = ("<b>%s</b>\n\n🔞 Этот бот только для совершеннолетних.\n"
            "Подтверди, что тебе уже исполнилось <b>18 лет</b>." % esc(SHOP_NAME))
-    return "logo.jpg", cap, kb([[btn("✅ Мне есть 18", "age:y")], [btn("Мне нет 18", "age:n")]])
+    return "start.png", cap, kb([[btn("✅ Мне есть 18", "age:y")], [btn("Мне нет 18", "age:n")]])
 
 
 def screen_home(u):
@@ -868,7 +868,7 @@ def screen_home(u):
                      btn("💬 Менеджер", url="https://t.me/" + SHOP.get("pickup_contact", "Juug_shopp"))])
     if int(u.get("_id", 0)) in admins():
         rows.append([btn("⚙️ Наличие (в чате)", "A")])
-    return "logo.jpg", "\n".join(cap), kb(rows)
+    return "start.png", "\n".join(cap), kb(rows)
 
 
 def screen_categories(u):
