@@ -63,17 +63,8 @@
     return loadLeaflet().then(function (L) {
       if (map) { setTimeout(function () { map.invalidateSize(); }, 60); return map; }
       map = L.map(el, { zoomControl: false, attributionControl: true, tap: true }).setView(CENTER, 12);
-      var dark = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-        subdomains: "abcd", maxZoom: 19, attribution: "© OpenStreetMap, © CARTO"
-      });
-      var failed = 0;
-      dark.on("tileerror", function () {
-        if (++failed === 6) {
-          map.removeLayer(dark);
-          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
-        }
-      });
-      dark.addTo(map);
+      // OpenStreetMap; тёмный вид — фильтром в app.css (.leaflet-tile-pane)
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
       L.control.zoom({ position: "bottomright" }).addTo(map);
       zones.forEach(function (z) {
         if (z.lat == null || !z.r) return;
