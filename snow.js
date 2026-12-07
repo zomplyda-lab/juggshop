@@ -1,4 +1,5 @@
-/* JUUG SHOP — новогодняя тема: объёмные снежинки, звёздное небо над горами Таганая и отсчёт до Нового года.
+/* JUUG SHOP — новогодняя тема: объёмные снежинки, звёздное небо, отсчёт до Нового года
+   и логотип, который по тапу рассыпается на снежинки и собирается обратно.
    Два слоя: дальний (за витриной) и ближний (крупные размытые хлопья перед ней).
    Снежинки кружатся в 3D, бликуют, сносятся ветром от наклона телефона, тап — вихрь. */
 (function () {
@@ -10,7 +11,7 @@
   var flakes = [], fronts = [], sparks = [];
   var running = false, raf = 0, last = 0, wind = 0, windT = 0, tiltWind = 0, gust = 0;
   var sprites = null;
-  var stars = [], meteor = null, meteorIn = 4, hills = null;
+  var stars = [], meteor = null, meteorIn = 4;
 
   /* ── звёзды и падающая звезда ── */
   function makeStars() {
@@ -56,43 +57,6 @@
       ctx.beginPath(); ctx.arc(m.x, m.y, 1.6, 0, 6.283); ctx.fill();
       if (m.life >= m.max) meteor = null;
     }
-  }
-
-  /* ── горы Таганая с ельником внизу экрана ── */
-  function trees(y0, from, to, step, h) {
-    var d = "";
-    for (var x = from; x < to; x += step * (0.7 + Math.random() * 0.6)) {
-      var hh = h * (0.6 + Math.random() * 0.6), w = hh * 0.42, yy = y0 + Math.sin(x / 37) * 4;
-      d += "M" + (x - w).toFixed(1) + " " + yy.toFixed(1) + " L" + x.toFixed(1) + " " + (yy - hh).toFixed(1) + " L" + (x + w).toFixed(1) + " " + yy.toFixed(1) + "Z";
-    }
-    return d;
-  }
-  function makeHills() {
-    if (hills) return;
-    hills = document.createElement("div");
-    hills.className = "nyhills";
-    hills.setAttribute("aria-hidden", "true");
-    hills.innerHTML = '<svg viewBox="0 0 400 170" preserveAspectRatio="xMidYMax slice">' +
-      '<defs><linearGradient id="nyh1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22306f"/><stop offset="1" stop-color="#0c1238"/></linearGradient>' +
-      '<linearGradient id="nyh2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151d4f"/><stop offset="1" stop-color="#080c26"/></linearGradient>' +
-      '<linearGradient id="nysnow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9c6ff" stop-opacity=".2"/></linearGradient></defs>' +
-      // дальний хребет со снежными вершинами
-      '<path fill="url(#nyh1)" opacity=".85" d="M0 112 L34 84 L52 92 L88 56 L112 74 L140 62 L176 30 L204 58 L230 50 L262 74 L296 44 L322 64 L352 52 L384 76 L400 70 V170 H0Z"/>' +
-      '<path fill="url(#nysnow)" opacity=".8" d="M88 56 L100 65 L94 66 L88 62 L82 68 L76 66Z M176 30 L192 46 L184 45 L177 39 L170 47 L161 45Z M296 44 L308 55 L301 55 L296 51 L290 57 L284 54Z"/>' +
-      // ближний хребет с красной подсветкой по краю
-      '<path fill="url(#nyh2)" stroke="rgba(255,70,95,.45)" stroke-width="1.1" d="M0 132 L40 110 L72 120 L110 98 L150 116 L190 104 L236 122 L270 100 L308 118 L350 106 L400 124 V170 H0Z"/>' +
-      // ельник
-      '<path fill="#050819" d="' + trees(152, -6, 410, 9, 26) + '"/>' +
-      '<rect x="0" y="150" width="400" height="20" fill="#050819"/></svg>';
-    document.body.insertBefore(hills, document.body.firstChild);
-    var tick = false;
-    window.addEventListener("scroll", function () {
-      if (tick) return; tick = true;
-      requestAnimationFrame(function () {
-        tick = false;
-        if (hills) hills.style.transform = "translateY(" + Math.min(60, window.scrollY * 0.06).toFixed(1) + "px)";
-      });
-    }, { passive: true });
   }
 
   /* ── спрайты: снежинка-кристалл с объёмом (тень + блик), рисуется один раз ── */
@@ -369,8 +333,7 @@
         else if (running) raf = requestAnimationFrame(loop);
       });
     }
-    makeHills();
-    back.hidden = front.hidden = hills.hidden = false;
+    back.hidden = front.hidden = false;
     running = true;
     resize();
     countdown();
@@ -383,11 +346,143 @@
     cancelAnimationFrame(raf);
     clearInterval(cdTimer);
     if (back) { back.hidden = front.hidden = true; }
-    if (hills) hills.hidden = true;
     var el = document.getElementById("nyCount");
     if (el) el.remove();
   }
   function sync() { if (root.dataset.theme === "ny") start(); else stop(); }
+
+  /* ══════════ логотип: рассыпается на снежинки и собирается заново ══════════ */
+  var LB = { busy: false, cv: null, ctx: null, parts: [], spr: null, sprDark: null, t0: 0 };
+  var T_BOOM = 1.15, T_HOLD = 0.35, T_BACK = 1.35, T_FADE = 0.35;
+
+  function lbSprites() {
+    if (LB.spr) return;
+    LB.spr = [crystal(11 * DPR, 0, 0), crystal(11 * DPR, 1, 0), crystal(9 * DPR, 2, 0), bokeh(2.6 * DPR, 0), bokeh(2 * DPR, 0)];
+    LB.sprDark = LB.spr.map(function (c) {       // для светлой темы — графитовые снежинки
+      var d = document.createElement("canvas");
+      d.width = c.width; d.height = c.height;
+      var x = d.getContext("2d");
+      x.drawImage(c, 0, 0);
+      x.globalCompositeOperation = "source-in";
+      x.fillStyle = "#1d1d24";
+      x.fillRect(0, 0, d.width, d.height);
+      return d;
+    });
+  }
+
+  /* точки логотипа: берём светлые пиксели картинки так, как она лежит в блоке (object-fit: cover + маска) */
+  function lbSample(img, bw, bh) {
+    var c = document.createElement("canvas");
+    var sw = Math.max(1, Math.round(bw)), sh = Math.max(1, Math.round(bh));
+    c.width = sw; c.height = sh;
+    var x = c.getContext("2d");
+    var nw = img.naturalWidth, nh = img.naturalHeight, k = Math.max(sw / nw, sh / nh);
+    x.drawImage(img, (sw - nw * k) / 2, (sh - nh * k) / 2, nw * k, nh * k);
+    var data = x.getImageData(0, 0, sw, sh).data, pts = [];
+    var light = root.dataset.theme === "light";
+    for (var y = 0; y < sh; y += 2) {
+      for (var xx = 0; xx < sw; xx += 2) {
+        var i = (y * sw + xx) * 4, lum = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+        var ex = (xx - sw / 2) / (sw * 0.7), ey = (y - sh / 2) / (sh * 0.75);
+        if (lum > 105 && ex * ex + ey * ey < 0.6) pts.push([xx, y, lum]);
+      }
+    }
+    var want = Math.min(900, Math.max(350, Math.round(sw * sh / 230)));
+    var out = [];
+    if (pts.length <= want) out = pts;
+    else for (var j = 0; j < want; j++) out.push(pts[(Math.random() * pts.length) | 0]);
+    return { pts: out, light: light };
+  }
+
+  function ease(u) { return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; }
+
+  function lbFrame(now) {
+    var t = (now - LB.t0) / 1000, ctx = LB.ctx, cv = LB.cv;
+    var r = LB.img.getBoundingClientRect();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    var end = T_BOOM + T_HOLD + T_BACK + T_FADE;
+    if (t >= T_BOOM + T_HOLD + T_BACK - 0.05 && !LB.shown) {      // логотип возвращается под собранными снежинками
+      LB.shown = true;
+      LB.img.style.transition = "opacity .35s ease";
+      LB.img.style.opacity = "";
+      haptic("light");
+    }
+    var sprs = LB.dark ? LB.sprDark : LB.spr;
+    for (var i = 0; i < LB.parts.length; i++) {
+      var p = LB.parts[i], tx = r.left + p.tx, ty = r.top + p.ty, x, y, a = 1, sc = p.s;
+      if (t < T_BOOM + T_HOLD) {                                     // взрыв и парение
+        var tt = Math.min(t, T_BOOM + T_HOLD);
+        var dr = (1 - Math.exp(-2.4 * tt)) / 2.4;                    // торможение воздухом
+        x = tx + p.vx * dr + Math.sin(tt * p.fr + p.ph) * 10 * Math.min(1, tt * 2);
+        y = ty + p.vy * dr + 26 * tt * tt;
+        p.sx = x - r.left; p.sy = y - r.top;
+      } else {                                                      // сборка обратно с завихрением
+        var u = Math.min(1, Math.max(0, (t - T_BOOM - T_HOLD - p.delay) / (T_BACK - 0.35)));
+        var e = ease(u), sw = Math.sin(u * Math.PI) * p.swirl;
+        var bx = r.left + p.sx, by = r.top + p.sy;
+        x = bx + (tx - bx) * e + Math.cos(p.ph) * sw;
+        y = by + (ty - by) * e + Math.sin(p.ph) * sw;
+        sc = p.s * (1 - 0.45 * e);
+        if (t > T_BOOM + T_HOLD + T_BACK) a = Math.max(0, 1 - (t - T_BOOM - T_HOLD - T_BACK) / T_FADE);
+      }
+      var spr = sprs[p.k], rot = p.rot + p.vr * t, c = Math.cos(p.tilt + t * p.vt), sx = Math.max(0.2, Math.abs(c));
+      ctx.globalAlpha = a * p.a * (0.6 + 0.4 * Math.abs(c));
+      ctx.setTransform(DPR * sc * sx * Math.cos(rot), DPR * sc * sx * Math.sin(rot), -DPR * sc * Math.sin(rot), DPR * sc * Math.cos(rot), x * DPR, y * DPR);
+      ctx.drawImage(spr, -spr.width / 2, -spr.height / 2);
+    }
+    if (t < end) requestAnimationFrame(lbFrame);
+    else { ctx.clearRect(0, 0, cv.width, cv.height); cv.hidden = true; LB.busy = false; LB.img.style.transition = ""; }
+  }
+
+  function haptic(kind) {
+    try {
+      var h = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback;
+      if (h) h.impactOccurred(kind);
+    } catch (e) {}
+  }
+
+  function logoBurst(img, ev) {
+    if (LB.busy || !img.complete || !img.naturalWidth) return;
+    var r = img.getBoundingClientRect();
+    if (r.width < 20) return;
+    var smp;
+    try { smp = lbSample(img, r.width, r.height); } catch (e) { return; }
+    if (!smp.pts.length) return;
+    lbSprites();
+    if (!LB.cv) {
+      LB.cv = document.createElement("canvas");
+      LB.cv.className = "logoburst";
+      LB.cv.setAttribute("aria-hidden", "true");
+      document.body.appendChild(LB.cv);
+      LB.ctx = LB.cv.getContext("2d");
+    }
+    LB.cv.width = Math.round(window.innerWidth * DPR); LB.cv.height = Math.round(window.innerHeight * DPR);
+    LB.cv.style.width = window.innerWidth + "px"; LB.cv.style.height = window.innerHeight + "px";
+    LB.cv.hidden = false;
+    var cx = ev && ev.clientX != null ? ev.clientX - r.left : r.width / 2, cy = ev && ev.clientY != null ? ev.clientY - r.top : r.height / 2;
+    LB.parts = smp.pts.map(function (pt) {
+      var dx = pt[0] - cx, dy = pt[1] - cy, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      var sp = rnd(140, 420) * (0.6 + 0.4 * Math.min(1, 90 / d));        // ближе к пальцу — разлетается сильнее
+      var big = Math.random() < 0.55;
+      return { tx: pt[0], ty: pt[1], vx: dx / d * sp + rnd(-60, 60), vy: dy / d * sp - rnd(40, 160),
+        k: big ? (Math.random() * 3) | 0 : 3 + ((Math.random() * 2) | 0), s: big ? rnd(0.55, 1.05) : rnd(0.8, 1.3),
+        a: Math.min(1, 0.55 + pt[2] / 400), rot: rnd(0, 6.28), vr: rnd(-5, 5), tilt: rnd(0, 6.28), vt: rnd(2, 6),
+        ph: rnd(0, 6.28), fr: rnd(1.5, 3.5), delay: rnd(0, 0.35), swirl: rnd(20, 70), sx: pt[0], sy: pt[1] };
+    });
+    LB.img = img; LB.dark = smp.light; LB.busy = true; LB.shown = false;
+    img.style.animation = "none";                 // иначе анимация появления держит opacity
+    img.style.transition = "opacity .08s linear";
+    img.style.opacity = "0";
+    haptic("heavy");
+    LB.t0 = performance.now();
+    requestAnimationFrame(lbFrame);
+  }
+
+  document.addEventListener("click", function (e) {
+    var img = e.target.closest && e.target.closest(".hero__logo");
+    if (img) logoBurst(img, e);
+  });
 
   new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sync); else sync();
