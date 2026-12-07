@@ -404,8 +404,7 @@
     var end = T_BOOM + T_HOLD + T_BACK + T_FADE;
     if (t >= T_BOOM + T_HOLD + T_BACK - 0.05 && !LB.shown) {      // логотип возвращается под собранными снежинками
       LB.shown = true;
-      LB.img.style.transition = "opacity .35s ease";
-      LB.img.style.opacity = "";
+      LB.img.style.visibility = "";
       haptic("light");
     }
     var sprs = LB.dark ? LB.sprDark : LB.spr;
@@ -432,7 +431,7 @@
       ctx.drawImage(spr, -spr.width / 2, -spr.height / 2);
     }
     if (t < end) requestAnimationFrame(lbFrame);
-    else { ctx.clearRect(0, 0, cv.width, cv.height); cv.hidden = true; LB.busy = false; LB.img.style.transition = ""; }
+    else { ctx.clearRect(0, 0, cv.width, cv.height); cv.hidden = true; LB.busy = false; }
   }
 
   function haptic(kind) {
@@ -442,7 +441,7 @@
     } catch (e) {}
   }
 
-  function logoBurst(img, ev) {
+  function logoBurst(img, ev, toNY) {
     if (LB.busy || !img.complete || !img.naturalWidth) return;
     var r = img.getBoundingClientRect();
     if (r.width < 20) return;
@@ -470,10 +469,8 @@
         a: Math.min(1, 0.55 + pt[2] / 400), rot: rnd(0, 6.28), vr: rnd(-5, 5), tilt: rnd(0, 6.28), vt: rnd(2, 6),
         ph: rnd(0, 6.28), fr: rnd(1.5, 3.5), delay: rnd(0, 0.35), swirl: rnd(20, 70), sx: pt[0], sy: pt[1] };
     });
-    LB.img = img; LB.dark = smp.light; LB.busy = true; LB.shown = false;
-    img.style.animation = "none";                 // иначе анимация появления держит opacity
-    img.style.transition = "opacity .08s linear";
-    img.style.opacity = "0";
+    LB.img = img; LB.dark = smp.light && !toNY; LB.busy = true; LB.shown = false;
+    img.style.visibility = "hidden";
     haptic("heavy");
     LB.t0 = performance.now();
     requestAnimationFrame(lbFrame);
@@ -481,7 +478,13 @@
 
   document.addEventListener("click", function (e) {
     var img = e.target.closest && e.target.closest(".hero__logo");
-    if (img) logoBurst(img, e);
+    if (!img) return;
+    var toNY = root.dataset.theme !== "ny" && window.JTheme && window.JTheme.set;
+    logoBurst(img, e, toNY);
+    if (toNY && LB.busy) {                         // тап по логотипу включает новогоднюю тему
+      window.JTheme.set("ny");
+      setTimeout(function () { if (window.JToast) window.JToast("🎄 Новогодняя тема включена"); }, 900);
+    }
   });
 
   new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
