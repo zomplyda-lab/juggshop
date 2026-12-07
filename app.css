@@ -458,6 +458,8 @@ html[data-theme="ny"] .hero__logo{filter:sepia(.55) saturate(1.6) hue-rotate(-8d
 html[data-theme="ny"] .hero::before{content:"";position:absolute;inset:-40px 0 auto;height:260px;pointer-events:none;z-index:-1;
   background:radial-gradient(60% 55% at 50% 45%,rgba(240,207,122,.14),transparent 70%)}
 html[data-theme="ny"] .chip[aria-pressed="true"],html[data-theme="ny"] .btn--chrome{box-shadow:0 0 18px rgba(240,207,122,.35)}
+html[data-theme="ny"] .hero__logo,html[data-theme="ny"] .gate__logo{mix-blend-mode:screen}
+html[data-theme="light"] .hero__logo,html[data-theme="light"] .gate__logo{mix-blend-mode:multiply}
 
 /* ссылка «2ГИС» в карточках заказов */
 .gis{display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:2px 8px;border-radius:999px;background:#1dab49;color:#fff;
