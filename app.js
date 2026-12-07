@@ -54,7 +54,7 @@
   var THEMES = {
     dark: { title: "Чёрная", bg: "#000000", btn: "#e4e4ea", btnText: "#0b0b0c" },
     light: { title: "Светлая", bg: "#f2f2f4", btn: "#17171a", btnText: "#ffffff" },
-    ny: { title: "Новогодняя", bg: "#03140c", btn: "#f0cf7a", btnText: "#2a1a02" }
+    ny: { title: "Новогодняя", bg: "#070b1f", btn: "#e8233f", btnText: "#ffffff" }
   };
   var theme = THEMES[document.documentElement.dataset.theme] ? document.documentElement.dataset.theme : "dark";
   var GARLAND = ["#ff5263", "#f0cf7a", "#4fd18b", "#5aa9ff", "#ff9a3c"];
