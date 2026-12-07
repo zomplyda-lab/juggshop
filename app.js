@@ -82,7 +82,8 @@
     if (save) storeSet("jugg_theme", t);
     if (S.booted) syncChrome();
   }
-  window.JTheme = { btn: function () { return THEMES[theme]; } };
+  window.JTheme = { btn: function () { return THEMES[theme]; }, get: function () { return theme; },
+    set: function (t) { applyTheme(t, true); } };
   applyTheme(theme, false);
   storeGet("jugg_theme", function (v) { if (v && THEMES[v] && v !== theme) applyTheme(v, false); });
 
