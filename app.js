@@ -1,4 +1,4 @@
-/* JUGG SHOP — Telegram Mini App: витрина. Без сборщиков и библиотек. */
+/* JUUG SHOP — Telegram Mini App: витрина. Без сборщиков и библиотек. */
 (function () {
   "use strict";
 
@@ -26,9 +26,7 @@
     try {
       tg.ready();
       tg.expand();
-      if (ver("6.1")) { tg.setHeaderColor("#000000"); tg.setBackgroundColor("#000000"); }
       if (ver("7.7") && tg.disableVerticalSwipes) tg.disableVerticalSwipes();
-      if (ver("8.0") && tg.setBottomBarColor) tg.setBottomBarColor("#000000");
     } catch (e) {}
   }
   function haptic(kind, arg) {
@@ -51,6 +49,42 @@
     try { localStorage.setItem(key, val); } catch (e) {}
   }
   function saveCart() { storeSet("jugg_cart", JSON.stringify(S.cart)); }
+
+  /* ───── темы ───── */
+  var THEMES = {
+    dark: { title: "Чёрная", bg: "#000000", btn: "#e4e4ea", btnText: "#0b0b0c" },
+    light: { title: "Светлая", bg: "#f2f2f4", btn: "#17171a", btnText: "#ffffff" },
+    ny: { title: "Новогодняя", bg: "#03140c", btn: "#f0cf7a", btnText: "#2a1a02" }
+  };
+  var theme = THEMES[document.documentElement.dataset.theme] ? document.documentElement.dataset.theme : "dark";
+  var GARLAND = ["#ff5263", "#f0cf7a", "#4fd18b", "#5aa9ff", "#ff9a3c"];
+  function applyTheme(t, save) {
+    if (!THEMES[t]) t = "dark";
+    theme = t;
+    if (t === "dark") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    var th = THEMES[t];
+    try {
+      if (tg && ver("6.1")) { tg.setHeaderColor(th.bg); tg.setBackgroundColor(th.bg); }
+      if (tg && ver("8.0") && tg.setBottomBarColor) tg.setBottomBarColor(th.bg);
+    } catch (e) {}
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = th.bg;
+    var g = $("garland");
+    if (g && t === "ny" && !g.children.length) {
+      var h = "";
+      for (var i = 0; i < 14; i++) h += '<span style="--c:' + GARLAND[i % GARLAND.length] + ";--d:" + (i % 4) * 0.4 + 's"></span>';
+      g.innerHTML = h;
+    }
+    var m = $("thMenu");
+    if (m) m.innerHTML = Object.keys(THEMES).map(function (k) {
+      return '<button role="radio" data-th="' + k + '" aria-checked="' + (k === t) + '"><i class="t-' + k + '"></i>' + THEMES[k].title + "</button>";
+    }).join("");
+    if (save) storeSet("jugg_theme", t);
+    if (S.booted) syncChrome();
+  }
+  window.JTheme = { btn: function () { return THEMES[theme]; } };
+  applyTheme(theme, false);
+  storeGet("jugg_theme", function (v) { if (v && THEMES[v] && v !== theme) applyTheme(v, false); });
 
   /* ───── цены и наличие ───── */
   function rub(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " ₽"; }
@@ -600,7 +634,8 @@
     if (inTg) {
       var mb = tg.MainButton;
       if (!text) { mb.hide(); return; }
-      var p = { text: text, color: "#e4e4ea", text_color: "#0b0b0c", is_visible: true, is_active: true };
+      var th = THEMES[theme];
+      var p = { text: text, color: th.btn, text_color: th.btnText, is_visible: true, is_active: true };
       if (ver("7.10")) p.has_shine_effect = true;
       mb.setParams(p);
       mb.show();
@@ -682,6 +717,20 @@
       if (tg.BackButton) tg.BackButton.onClick(goBack);
     }
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && S.view !== "shop") goBack(); });
+    $("thBtn").addEventListener("click", function (e) {
+      e.stopPropagation();
+      $("thMenu").hidden = !$("thMenu").hidden;
+      haptic("select");
+    });
+    $("thMenu").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-th]");
+      if (!b) return;
+      applyTheme(b.dataset.th, true);
+      $("thMenu").hidden = true;
+      haptic("impact", "light");
+      toast("Тема: " + THEMES[theme].title);
+    });
+    document.addEventListener("click", function (e) { if (!e.target.closest("#thMenu")) $("thMenu").hidden = true; });
     $("gateYes").addEventListener("click", function () { storeSet("jugg_age", "1"); $("gate").hidden = true; haptic("notify", "success"); });
     $("gateNo").addEventListener("click", function () {
       $("gate").querySelector(".gate__box").innerHTML = '<h2>Доступ закрыт</h2><p class="muted">Витрина только для совершеннолетних.</p>';
@@ -697,6 +746,7 @@
   }
   function startShop() {
     bind();
+    S.booted = true;
     storeGet("jugg_age", function (v) { if (v !== "1") $("gate").hidden = false; });
     storeGet("jugg_phone", function (v) { if (v && !$("phone").value) $("phone").value = v; });
     storeGet("jugg_cart", function (v) {
@@ -709,7 +759,19 @@
     });
   }
 
+  /* товары, добавленные владельцем в админке, приходят от бота в данных ссылки */
+  function mergeExtra(catalog, data) {
+    var x = (data && data.x) || [];
+    x.forEach(function (r) {
+      if (!r || !r[0]) return;
+      catalog.products.push({ id: r[0], cat: r[1], name: r[2], price: +r[3] || 0, image: r[6] || "logo.jpg",
+        specs: r[5] ? String(r[5]).split("\n").filter(Boolean) : [], variants_title: "Вкусы", custom: true,
+        variants: (r[4] || []).map(function (n) { return { name: n, stock: 0 }; }) });
+    });
+  }
+
   function boot(catalog, zones, data) {
+    mergeExtra(catalog, data);
     S.cats = catalog.categories;
     S.products = catalog.products;
     S.products.forEach(function (p, i) { S.byId[p.id] = p; S.idx[p.id] = i; });
