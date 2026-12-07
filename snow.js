@@ -1,4 +1,4 @@
-/* JUUG SHOP — новогодняя тема: объёмные снежинки, гирлянда, отсчёт до Нового года.
+/* JUUG SHOP — новогодняя тема: объёмные снежинки и отсчёт до Нового года.
    Два слоя: дальний (за витриной) и ближний (крупные размытые хлопья перед ней).
    Снежинки кружатся в 3D, бликуют, сносятся ветром от наклона телефона, тап — вихрь. */
 (function () {
@@ -141,19 +141,10 @@
     var spr = f.spr, s = f.scale;
     var c = Math.cos(f.tilt);
     var sx = Math.max(0.18, Math.abs(c));                 // сплющивание при повороте ребром
-    var glint = Math.pow(Math.abs(c), 14);                 // вспышка, когда смотрит прямо на нас
     ctx.globalAlpha = f.a * (0.55 + 0.45 * Math.abs(c));
     ctx.setTransform(DPR * s * sx * Math.cos(f.rot), DPR * s * sx * Math.sin(f.rot),
       -DPR * s * Math.sin(f.rot), DPR * s * Math.cos(f.rot), f.x * DPR, f.y * DPR);
     ctx.drawImage(spr, -spr.width / 2, -spr.height / 2);
-    if (glint > 0.35 && f.kind !== "dot") {
-      ctx.setTransform(DPR, 0, 0, DPR, f.x * DPR, f.y * DPR);
-      ctx.globalAlpha = glint * f.a;
-      var L = spr.width / DPR * s * 0.42;
-      ctx.strokeStyle = "rgba(255,255,255,.95)";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(L, 0); ctx.moveTo(0, -L); ctx.lineTo(0, L); ctx.stroke();
-    }
   }
 
   function step(dt, t) {
@@ -295,7 +286,6 @@
     back.hidden = front.hidden = false;
     running = true;
     resize();
-    garland();
     countdown();
     if (reduce) { step(0, 0); running = false; return; }   // без анимации — один кадр
     last = 0;
