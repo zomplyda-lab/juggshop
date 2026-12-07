@@ -1,4 +1,4 @@
-/* Карта Златоуста: зоны, куда не возим, поиск адреса (OpenStreetMap / Nominatim) */
+/* Карта Златоуста (подложка 2ГИС): зоны, куда не возим, поиск адреса */
 (function () {
   "use strict";
   var LEAFLET_JS = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
@@ -63,8 +63,9 @@
     return loadLeaflet().then(function (L) {
       if (map) { setTimeout(function () { map.invalidateSize(); }, 60); return map; }
       map = L.map(el, { zoomControl: false, attributionControl: true, tap: true }).setView(CENTER, 12);
-      // OpenStreetMap; тёмный вид — фильтром в app.css (.leaflet-tile-pane)
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+      // Подложка 2ГИС; тёмный вид — фильтром из темы (--tile-filter в app.css)
+      L.tileLayer("https://tile{s}.maps.2gis.com/tiles?x={x}&y={y}&z={z}&v=1.5&r=g&ts=online_sd",
+        { subdomains: "0123", maxZoom: 18, attribution: '<a href="https://2gis.ru/zlatoust" target="_blank" rel="noopener">© 2ГИС</a>' }).addTo(map);
       L.control.zoom({ position: "bottomright" }).addTo(map);
       zones.forEach(function (z) {
         if (z.lat == null || !z.r) return;
@@ -134,6 +135,12 @@
     });
   }
 
-  window.JMap = { setZones: setZones, zoneByText: zoneByText, zoneByPoint: zoneByPoint, init: init, setPin: setPin,
+  /* Ссылка «открыть адрес в 2ГИС» — для курьера и админа */
+  function gisLink(addr, geo) {
+    if (geo && geo.length === 2) return "https://2gis.ru/zlatoust/geo/" + (+geo[1]).toFixed(6) + "%2C" + (+geo[0]).toFixed(6);
+    return "https://2gis.ru/zlatoust/search/" + encodeURIComponent(String(addr || "").replace(/[,\s]*(кв|квартира|подъезд|эт|этаж)\.?\s*\d+.*$/i, ""));
+  }
+
+  window.JMap = { gisLink: gisLink, setZones: setZones, zoneByText: zoneByText, zoneByPoint: zoneByPoint, init: init, setPin: setPin,
     geocode: geocode, reverse: reverse, zones: function () { return zones; } };
 })();
