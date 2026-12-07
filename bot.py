@@ -10,6 +10,7 @@ import math
 import mimetypes
 import os
 import re
+import secrets
 import sys
 import time
 import traceback
@@ -75,14 +76,29 @@ STOCK = load_json(STOCK_PATH, {})          # "pid:vi" -> {"off": bool, "stock": 
 FILE_IDS = load_json(FILEIDS_PATH, {})
 ZONES = load_json(os.path.join(BASE, "zones.json"), {"zones": []}).get("zones", [])
 
-CATALOG, PRODUCTS, CATS = {}, {}, {}
+CATALOG, PRODUCTS, CATS, IDX = {}, {}, {}, {}
+EXTRA_PATH = os.path.join(DATA, "extra_products.json")   # товары, добавленные в админке
+EXTRA = load_json(EXTRA_PATH, [])
+BOT_USERNAME = ""
 
 
 def load_catalog():
-    global CATALOG, PRODUCTS, CATS
+    global CATALOG, PRODUCTS, CATS, IDX
     CATALOG = load_json(os.path.join(BASE, "catalog.json"), {"categories": [], "products": []})
+    base_ids = set(p["id"] for p in CATALOG["products"])
+    for x in EXTRA:
+        if x.get("id") and x["id"] not in base_ids:
+            CATALOG["products"].append(x)
     PRODUCTS = {p["id"]: p for p in CATALOG["products"]}
     CATS = {c["id"]: c for c in CATALOG["categories"]}
+    IDX = {p["id"]: i for i, p in enumerate(CATALOG["products"])}
+
+
+def clean_tagline(text):
+    """Без снюса и никотина в приветствии (/start)."""
+    parts = [p.strip() for p in re.split(r"\s*·\s*|,\s*", text or "") if p.strip()]
+    parts = [p for p in parts if not re.search(r"снюс|никотин", p, re.I)]
+    return " · ".join(parts) or "Жидкости · одноразки · поды · расходники"
 
 
 load_catalog()
@@ -744,11 +760,15 @@ def stock_matrix():
 def order_row_admin(o):
     return [o["id"], o["status"], int(o["courier"] or 0), int(o["total"]), items_count(o),
             (o.get("address") or "")[:90], (o.get("phone") or "")[:20], (o.get("name") or "")[:20],
-            o["date"], items_short(o, 90), "t" if o.get("pay") == "transfer" else "c", int(o.get("change") or 0)]
+            o["date"], items_short(o, 90), "t" if o.get("pay") == "transfer" else "c", int(o.get("change") or 0),
+            [[IDX[it["pid"]], int(it["vi"]), int(it["qty"])] for it in o.get("items", []) if it.get("pid") in IDX]]
 
 
 def build_payload(role, uid, trim=0):
     d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10)}
+    if EXTRA:
+        d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or [])]
+                  for x in EXTRA]
     if role == "a":
         act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
         keep = max(3, 15 - trim * 4)
@@ -852,7 +872,7 @@ def screen_age():
 def screen_home(u):
     n, total = cart_total(u)
     cap = ["<b>🖤 %s</b>" % esc(SHOP_NAME),
-           "<i>%s</i>" % esc(SHOP.get("tagline", "Жидкости · одноразки · поды · снюс · расходники")), ""]
+           "<i>%s</i>" % esc(clean_tagline(SHOP.get("tagline", "Жидкости · одноразки · поды · расходники"))), ""]
     if n:
         cap += ["🛒 В корзине: <b>%d шт · %s</b>" % (n, rub(total)), ""]
     cap.append(contacts_block())
@@ -1464,12 +1484,57 @@ def handle_admin_batch(uid, d):
                 report.append("🧾 №%s: %s" % (o["id"], STATUS.get(o["status"])))
         except (Exception,):
             continue
+    removed = [str(pid) for pid in (d.get("dp") or []) if any(x["id"] == str(pid) for x in EXTRA)]
+    if removed:
+        EXTRA[:] = [x for x in EXTRA if x["id"] not in removed]
+        for pid in removed:
+            for k in [k for k in STOCK if k.startswith(pid + ":")]:
+                STOCK.pop(k, None)
+            report.append("🗑 Товар удалён: %s" % esc(PRODUCTS[pid]["name"] if pid in PRODUCTS else pid))
+    added = []
+    for row in (d.get("np") or [])[:20]:
+        try:
+            cat, name, price, names = str(row[0]), str(row[1]).strip()[:40], int(row[2]), [str(n).strip()[:40] for n in row[3]]
+            qty = max(0, min(int(row[4] if len(row) > 4 else 0), 9999))
+            spec = str(row[5] if len(row) > 5 else "").strip()[:80]
+        except (Exception,):
+            continue
+        names = [n for n in names if n][:40] or ["Стандарт"]
+        if cat not in CATS or not name or price <= 0:
+            continue
+        pid = "x" + secrets.token_hex(3)
+        EXTRA.append({"id": pid, "cat": cat, "name": name, "price": price, "image": "logo.jpg",
+                      "specs": [spec] if spec else [], "variants_title": "Вкусы",
+                      "variants": [{"name": n, "stock": 0} for n in names], "custom": True})
+        added.append((pid, len(names), qty))
+        report.append("🆕 Товар добавлен: %s · %s · %d вкус." % (esc(name), rub(price), len(names)))
+    if removed or added:
+        save_json(EXTRA_PATH, EXTRA)
+        load_catalog()
+        for pid, n, qty in added:
+            for vi in range(n):
+                set_stock(pid, vi, stock=qty)
+    links = []
+    for name in (d.get("nc") or [])[:10]:
+        name = str(name).strip()[:24]
+        if not name:
+            continue
+        code = secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")
+        STATE.setdefault("invites", {})[code] = {"name": name, "ts": time.time()}
+        report.append("🔗 Создана ссылка для курьера %s — она в сообщении выше." % esc(name))
+        if BOT_USERNAME:
+            links.append("🛵 Приглашение курьера <b>%s</b>\n\nhttps://t.me/%s?start=k%s\n\n"
+                         "<i>Перешли это сообщение курьеру. Ссылка одноразовая и действует 7 дней.</i>" % (esc(name), BOT_USERNAME, code))
+        else:
+            links.append("🛵 Приглашение курьера <b>%s</b>: пусть напишет боту <code>/start k%s</code>" % (esc(name), code))
     for cuid in d.get("rc") or []:
         c = couriers().pop(str(cuid), None)
         if c:
             report.append("🗑 Курьер %s удалён." % c["name"])
             send_keyboard(int(cuid), "Ты больше не курьер %s." % esc(SHOP_NAME))
     persist()
+    for t in links:
+        safe("sendMessage", {"chat_id": uid, "text": t, "parse_mode": "HTML", "disable_web_page_preview": True})
     send_keyboard(uid, "<b>✅ Сохранено</b>\n" + ("\n".join(report) if report else "Изменений не было."))
     refresh_staff_keyboards(skip=uid)
 
@@ -1536,6 +1601,25 @@ def handle_message(m):
             return
         return handle_webapp_order(m, u, uid, d)
 
+    if text.startswith("/start k") or text.startswith("/start K"):
+        code = text.split(" ", 1)[1].strip()[1:]
+        inv = STATE.setdefault("invites", {}).pop(code, None)
+        if inv and time.time() - inv.get("ts", 0) <= 7 * 86400:
+            if not is_courier(uid):
+                couriers()[str(uid)] = {"name": inv["name"] or short_name(m["from"]), "on": False, "days": []}
+            u["age_ok"] = True
+            persist()
+            send_keyboard(uid, "✅ Ты курьер %s, <b>%s</b>.\nНажми <b>🟢 Начать смену</b>, чтобы получать заказы. "
+                               "Заработок и заказы — в <b>🛵 Кабинете курьера</b>.\n\n💰 %s за выход + %s с каждой проданной штуки."
+                          % (esc(SHOP_NAME), esc(couriers()[str(uid)]["name"]), rub(SHIFT_FEE), rub(PER_ITEM)))
+            for a in admins():
+                safe("sendMessage", {"chat_id": a, "text": "🛵 Курьер <b>%s</b> подключился по ссылке." % esc(couriers()[str(uid)]["name"]),
+                                     "parse_mode": "HTML"})
+            refresh_staff_keyboards(skip=uid)
+            return
+        persist()
+        safe("sendMessage", {"chat_id": uid, "text": "Ссылка-приглашение недействительна или уже использована. Попроси у админа новую."})
+        return
     if text.startswith("/start"):
         safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
         u.pop("await", None)
@@ -1670,13 +1754,15 @@ def handle_message(m):
 
 
 def setup_bot():
+    global BOT_USERNAME
     me = api("getMe")
+    BOT_USERNAME = me.get("username", "")
     log("Бот запущен: @%s" % me["username"])
     safe("setMyCommands", {"commands": [{"command": "start", "description": "🛍 Открыть магазин"},
                                         {"command": "panel", "description": "🔄 Обновить кнопки"}]})
     safe("setMyDescription", {"description": SHOP.get(
         "bot_description",
-        "🖤 %s — жидкости, одноразки, поды, снюс и расходники.\nБесплатная доставка по Златоусту.\n🔞 Только 18+" % SHOP_NAME)})
+        "🖤 %s — жидкости, одноразки, поды и расходники.\nБесплатная доставка по Златоусту.\n🔞 Только 18+" % SHOP_NAME)})
     safe("setMyShortDescription", {"short_description": "🖤 %s · бесплатная доставка · 18+" % SHOP_NAME})
     return me
 
