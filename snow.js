@@ -1,4 +1,4 @@
-/* JUUG SHOP — новогодняя тема: объёмные снежинки и отсчёт до Нового года.
+/* JUUG SHOP — новогодняя тема: объёмные снежинки, звёздное небо над горами Таганая и отсчёт до Нового года.
    Два слоя: дальний (за витриной) и ближний (крупные размытые хлопья перед ней).
    Снежинки кружатся в 3D, бликуют, сносятся ветром от наклона телефона, тап — вихрь. */
 (function () {
@@ -10,6 +10,90 @@
   var flakes = [], fronts = [], sparks = [];
   var running = false, raf = 0, last = 0, wind = 0, windT = 0, tiltWind = 0, gust = 0;
   var sprites = null;
+  var stars = [], meteor = null, meteorIn = 4, hills = null;
+
+  /* ── звёзды и падающая звезда ── */
+  function makeStars() {
+    stars = [];
+    var n = Math.round(Math.min(140, W * H / 4200));
+    for (var i = 0; i < n; i++) {
+      var y = Math.pow(Math.random(), 1.6) * H * 0.78;
+      stars.push({ x: Math.random() * W, y: y, r: rnd(0.35, 1.25) * (Math.random() < 0.08 ? 1.8 : 1),
+        ph: rnd(0, 6.28), sp: rnd(0.6, 2.2), c: Math.random() < 0.18 ? "255,170,185" : Math.random() < 0.3 ? "180,200,255" : "255,255,255" });
+    }
+  }
+  function drawSky(dt, t) {
+    var ctx = bctx;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i], a = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph));
+      ctx.globalAlpha = a * (1 - s.y / H * 0.6);
+      ctx.fillStyle = "rgb(" + s.c + ")";
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.283); ctx.fill();
+      if (s.r > 1.6) {                                   // крупные звёзды — мягкий ореол
+        ctx.globalAlpha = a * 0.18;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 4, 0, 6.283); ctx.fill();
+      }
+    }
+    meteorIn -= dt;
+    if (!meteor && meteorIn <= 0) {
+      meteor = { x: rnd(W * 0.35, W * 1.05), y: rnd(-10, H * 0.25), vx: -rnd(380, 520), vy: rnd(150, 230), life: 0, max: rnd(0.9, 1.4) };
+      meteorIn = rnd(7, 15);
+    }
+    if (meteor) {
+      var m = meteor;
+      m.life += dt; m.x += m.vx * dt; m.y += m.vy * dt;
+      var k = m.life / m.max, fade = k < 0.15 ? k / 0.15 : 1 - Math.max(0, (k - 0.6) / 0.4);
+      var tx = m.x - m.vx * 0.22, ty = m.y - m.vy * 0.22;
+      var g = ctx.createLinearGradient(m.x, m.y, tx, ty);
+      g.addColorStop(0, "rgba(255,255,255," + 0.95 * fade + ")");
+      g.addColorStop(0.25, "rgba(255,120,140," + 0.55 * fade + ")");
+      g.addColorStop(1, "rgba(90,120,255,0)");
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255," + fade + ")";
+      ctx.beginPath(); ctx.arc(m.x, m.y, 1.6, 0, 6.283); ctx.fill();
+      if (m.life >= m.max) meteor = null;
+    }
+  }
+
+  /* ── горы Таганая с ельником внизу экрана ── */
+  function trees(y0, from, to, step, h) {
+    var d = "";
+    for (var x = from; x < to; x += step * (0.7 + Math.random() * 0.6)) {
+      var hh = h * (0.6 + Math.random() * 0.6), w = hh * 0.42, yy = y0 + Math.sin(x / 37) * 4;
+      d += "M" + (x - w).toFixed(1) + " " + yy.toFixed(1) + " L" + x.toFixed(1) + " " + (yy - hh).toFixed(1) + " L" + (x + w).toFixed(1) + " " + yy.toFixed(1) + "Z";
+    }
+    return d;
+  }
+  function makeHills() {
+    if (hills) return;
+    hills = document.createElement("div");
+    hills.className = "nyhills";
+    hills.setAttribute("aria-hidden", "true");
+    hills.innerHTML = '<svg viewBox="0 0 400 170" preserveAspectRatio="xMidYMax slice">' +
+      '<defs><linearGradient id="nyh1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22306f"/><stop offset="1" stop-color="#0c1238"/></linearGradient>' +
+      '<linearGradient id="nyh2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151d4f"/><stop offset="1" stop-color="#080c26"/></linearGradient>' +
+      '<linearGradient id="nysnow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9c6ff" stop-opacity=".2"/></linearGradient></defs>' +
+      // дальний хребет со снежными вершинами
+      '<path fill="url(#nyh1)" opacity=".85" d="M0 112 L34 84 L52 92 L88 56 L112 74 L140 62 L176 30 L204 58 L230 50 L262 74 L296 44 L322 64 L352 52 L384 76 L400 70 V170 H0Z"/>' +
+      '<path fill="url(#nysnow)" opacity=".8" d="M88 56 L100 65 L94 66 L88 62 L82 68 L76 66Z M176 30 L192 46 L184 45 L177 39 L170 47 L161 45Z M296 44 L308 55 L301 55 L296 51 L290 57 L284 54Z"/>' +
+      // ближний хребет с красной подсветкой по краю
+      '<path fill="url(#nyh2)" stroke="rgba(255,70,95,.45)" stroke-width="1.1" d="M0 132 L40 110 L72 120 L110 98 L150 116 L190 104 L236 122 L270 100 L308 118 L350 106 L400 124 V170 H0Z"/>' +
+      // ельник
+      '<path fill="#050819" d="' + trees(152, -6, 410, 9, 26) + '"/>' +
+      '<rect x="0" y="150" width="400" height="20" fill="#050819"/></svg>';
+    document.body.insertBefore(hills, document.body.firstChild);
+    var tick = false;
+    window.addEventListener("scroll", function () {
+      if (tick) return; tick = true;
+      requestAnimationFrame(function () {
+        tick = false;
+        if (hills) hills.style.transform = "translateY(" + Math.min(60, window.scrollY * 0.06).toFixed(1) + "px)";
+      });
+    }, { passive: true });
+  }
 
   /* ── спрайты: снежинка-кристалл с объёмом (тень + блик), рисуется один раз ── */
   function crystal(size, kind, blur) {
@@ -135,6 +219,7 @@
     var ft = W > 700 ? 5 : 3;
     while (fronts.length < ft) fronts.push(newFront({}, false));
     fronts.length = ft;
+    makeStars();
   }
 
   function drawFlake(ctx, f, t) {
@@ -153,6 +238,7 @@
     gust *= Math.pow(0.25, dt);
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.clearRect(0, 0, back.width, back.height);
+    drawSky(dt, t);
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
       f.ph += f.fr * dt; f.rot += f.vr * dt; f.tilt += f.vt * dt;
@@ -283,7 +369,8 @@
         else if (running) raf = requestAnimationFrame(loop);
       });
     }
-    back.hidden = front.hidden = false;
+    makeHills();
+    back.hidden = front.hidden = hills.hidden = false;
     running = true;
     resize();
     countdown();
@@ -296,6 +383,7 @@
     cancelAnimationFrame(raf);
     clearInterval(cdTimer);
     if (back) { back.hidden = front.hidden = true; }
+    if (hills) hills.hidden = true;
     var el = document.getElementById("nyCount");
     if (el) el.remove();
   }
