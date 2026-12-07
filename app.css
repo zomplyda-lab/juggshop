@@ -438,8 +438,8 @@ html[data-theme="ny"] .ptabs{background:rgba(9,12,38,.96)}
 /* объёмный снег (snow.js рисует на canvas) */
 .snowfx{position:fixed;inset:0;pointer-events:none}
 .snowfx--back{z-index:-1}
-.nyhills{position:fixed;left:0;right:0;bottom:-60px;height:calc(30vh + 60px);max-height:340px;z-index:-2;pointer-events:none;will-change:transform}
-.nyhills svg{width:100%;height:100%;display:block}
+.logoburst{position:fixed;inset:0;z-index:26;pointer-events:none}
+.hero__logo{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .snowfx--front{z-index:25;mix-blend-mode:screen}
 .garland{display:none}
 html[data-theme="ny"] .garland{display:none}
