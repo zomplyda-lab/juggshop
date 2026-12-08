@@ -863,6 +863,35 @@ def contacts_block():
         "Златоусту", SHOP.get("pickup_contact", "Juug_shopp"))
 
 
+def welcome(uid):
+    """Бот — только вход в мини-апп: картинка, пара строк и кнопка «🛍 Витрина» внизу."""
+    u = user(uid)
+    cap = "\n".join(["<b>🖤 %s</b>" % esc(SHOP_NAME),
+                      "<i>%s</i>" % esc(clean_tagline(SHOP.get("tagline", "Жидкости · одноразки · поды · расходники"))), "",
+                      "🚚 Доставка по Златоусту — <b>бесплатно</b>",
+                      "🔞 Только для совершеннолетних", "",
+                      "👇 Открой магазин кнопкой <b>🛍 Витрина</b> внизу экрана"])
+    try:
+        markup = keyboard_for(uid)
+    except Exception:
+        traceback.print_exc()
+        markup = None
+    media_val, files = photo_ref("start.png")
+    params = {"chat_id": uid, "caption": cap, "parse_mode": "HTML", "reply_markup": markup}
+    if files:
+        r = safe("sendPhoto", params, files)
+    else:
+        params["photo"] = media_val
+        r = safe("sendPhoto", params)
+    if not r:
+        return send_keyboard(uid, cap)
+    remember_photo("start.png", r)
+    for k in ("kbmid", "mid"):
+        if u.get(k):
+            safe("deleteMessage", {"chat_id": uid, "message_id": u.pop(k)})
+    u["kbmid"] = r["message_id"]
+
+
 def screen_age():
     cap = ("<b>%s</b>\n\n🔞 Этот бот только для совершеннолетних.\n"
            "Подтверди, что тебе уже исполнилось <b>18 лет</b>." % esc(SHOP_NAME))
@@ -1226,6 +1255,12 @@ def handle_callback(cq):
 
     if data == "noop":
         return toast(cq["id"])
+
+    # старые кнопки магазина в чате больше не работают: всё в мини-аппе
+    toast(cq["id"], "Магазин теперь открывается кнопкой «🛍 Витрина» внизу")
+    welcome(uid)
+    persist()
+    return
 
     if data.startswith("age:"):
         if data == "age:y":
@@ -1597,8 +1632,6 @@ def handle_message(m):
             return handle_admin_batch(uid, d)
         if a == "cur":
             return handle_courier_batch(uid, d)
-        if u.get("age_denied") or not u.get("age_ok"):
-            return
         return handle_webapp_order(m, u, uid, d)
 
     if text.startswith("/start k") or text.startswith("/start K"):
@@ -1623,12 +1656,7 @@ def handle_message(m):
     if text.startswith("/start"):
         safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
         u.pop("await", None)
-        if u.get("age_denied"):
-            safe("sendMessage", {"chat_id": uid, "text": "Извини, бот доступен только с 18 лет."})
-            return
-        if u.get("age_ok"):
-            send_keyboard(uid)
-        show(uid, screen_home(u) if u.get("age_ok") else screen_age(), new=True)
+        welcome(uid)
         persist()
         return
     if text.startswith("/id"):
@@ -1688,68 +1716,8 @@ def handle_message(m):
         persist()
         return
 
-    if u.get("age_denied"):
-        return
-    if not u.get("age_ok"):
-        show(uid, screen_age(), new=True)
-        return
-
-    aw = u.get("await")
-    if m.get("contact") and aw == "phone":
-        u.setdefault("co", {})["phone"] = m["contact"].get("phone_number")
-        aw = "phone_done"
-    if aw == "address" and text:
-        z = blocked_zone(text)
-        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
-        if z:
-            show(uid, screen_ask("⛔️ В район «%s» доставка не работает.\n\nНапиши другой адрес в Златоусте 👇" % esc(z),
-                                 back="cart"))
-            return
-        if len(text) < 6 or not re.search(r"\d", text):
-            show(uid, screen_ask("⚠️ Похоже, в адресе ошибка: нужен <b>номер дома</b>.\n\n"
-                                 "Напиши, например: <i>ул. Ленина, 12, кв. 5</i> 👇", back="cart"))
-            return
-        u.setdefault("co", {})["address"] = text[:300]
-        u["await"] = "phone"
-        r = safe("sendMessage", {"chat_id": uid,
-                                 "text": "📱 Оставь номер, чтобы курьер мог позвонить — нажми кнопку ниже или напиши номер.",
-                                 "reply_markup": {"keyboard": [[{"text": "📱 Отправить мой номер", "request_contact": True}]],
-                                                  "resize_keyboard": True, "one_time_keyboard": True}})
-        if r:
-            u["tmp_mid"] = r["message_id"]
-        show(uid, screen_ask("<b>🚚 Доставка</b>\n\nАдрес: <b>%s</b>\n\nТеперь номер телефона 👇" % esc(text[:300]), back="co"))
-        persist()
-        return
-    if aw in ("phone", "phone_done"):
-        if aw == "phone":
-            digits = re.sub(r"\D", "", text)
-            if len(digits) < 10:
-                safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
-                safe("sendMessage", {"chat_id": uid, "text": "⚠️ Это не похоже на номер. Нажми кнопку «📱 Отправить мой номер» или напиши номер полностью."})
-                return
-            u.setdefault("co", {})["phone"] = text[:40]
-        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
-        if u.get("tmp_mid"):
-            safe("deleteMessage", {"chat_id": uid, "message_id": u.pop("tmp_mid")})
-        if webapp_base():
-            send_keyboard(uid, "👌 Номер записан.")
-        else:
-            r = safe("sendMessage", {"chat_id": uid, "text": "👌", "reply_markup": {"remove_keyboard": True}})
-            if r:
-                safe("deleteMessage", {"chat_id": uid, "message_id": r["message_id"]})
-        u["await"] = None
-        show(uid, screen_pay(u))
-        persist()
-        return
-    if aw == "comment" and text:
-        u.setdefault("co", {})["comment"] = text[:300]
-        u.pop("await", None)
-        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
-        show(uid, screen_confirm(u))
-        persist()
-        return
-
-    show(uid, screen_home(u), new=True)
+    # любое другое сообщение — напоминаем, где магазин
+    welcome(uid)
     persist()
 
 
@@ -1762,7 +1730,7 @@ def setup_bot():
                                         {"command": "panel", "description": "🔄 Обновить кнопки"}]})
     safe("setMyDescription", {"description": SHOP.get(
         "bot_description",
-        "🖤 %s — жидкости, одноразки, поды и расходники.\nБесплатная доставка по Златоусту.\n🔞 Только 18+" % SHOP_NAME)})
+        "🖤 %s — жидкости, одноразки, поды и расходники.\nЗаказ — в мини-приложении, кнопка «🛍 Витрина».\nБесплатная доставка по Златоусту.\n🔞 Только 18+" % SHOP_NAME)})
     safe("setMyShortDescription", {"short_description": "🖤 %s · бесплатная доставка · 18+" % SHOP_NAME})
     return me
 
