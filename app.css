@@ -439,6 +439,7 @@ html[data-theme="ny"] .ptabs{background:rgba(9,12,38,.96)}
 .snowfx{position:fixed;inset:0;pointer-events:none}
 .snowfx--back{z-index:-1}
 .logoburst{position:fixed;inset:0;z-index:26;pointer-events:none}
+.hero__logo.is-cut{mix-blend-mode:normal!important}
 .hero__logo{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .snowfx--front{z-index:25;mix-blend-mode:screen}
 .garland{display:none}
