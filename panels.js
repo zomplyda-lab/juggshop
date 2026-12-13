@@ -44,6 +44,10 @@
     setCta("", null);
     setTimeout(function () { try { tg.sendData(data); } catch (e) { window.JToast("Не удалось отправить"); } }, 300);
   }
+  function oldBot() {
+    return D && D.tm == null ? '<p class="warn">⚠️ Бот на сервере ещё старый: отмена заказов, призы и обнуление топа не сработают. ' +
+      "Обнови бота на сервере и нажми /start.</p>" : "";
+  }
   function noData(title) {
     root.innerHTML = '<div class="phead"><h1>' + esc(title) + '</h1></div><p class="empty">Нет данных. Открой панель кнопкой внизу чата с ботом — ' +
       "так она получит свежие заказы и остатки.</p>";
@@ -387,7 +391,7 @@
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>Админка</h1><p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
+      oldBot() + tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
       '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
@@ -514,7 +518,7 @@
     var row = e[K.per] || [0, 0, 0, 0];
     var earnedSum = row[0] * rate[1] + row[1] * rate[0];
     var P = [["d", "Сегодня"], ["w", "Неделя"], ["m", "Месяц"], ["a", "Всё время"]];
-    var html = '<div class="phead"><div><h1>Кабинет курьера</h1><p class="muted small">' + esc(me.n || "") + " · данные на " + stamp() + "</p></div></div>";
+    var html = '<div class="phead"><div><h1>Кабинет курьера</h1><p class="muted small">' + esc(me.n || "") + " · данные на " + stamp() + "</p></div></div>" + oldBot();
     var myN = (D.my || []).filter(function (r) { return r[1] !== "done" && r[1] !== "canceled"; }).length;
     html += tabs([["list", "Заказы и заработок"], ["route", "Маршрут" + (myN ? " · " + myN : "")]], K.view);
     if (K.view === "route") {
@@ -555,12 +559,14 @@
 
     var av = D.av || [];
     html += '<h3 class="psec">Свободные заказы</h3>' + (av.length ? av.map(function (r) {
-      var id = r[0], taken = !!K.tk[id];
+      var id = r[0], taken = !!K.tk[id] && !K.cx[id];
       return '<article class="ocard' + (taken ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[4]) + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[3]) + gis(r[3]) + "</div>" +
         '<div class="ocard__items">' + esc(r[5]) + "</div>" +
         '<div class="ocard__sum"><b class="chrome">' + rub(r[1]) + '</b><span class="muted">' + r[2] + " шт · тебе +" + rub(r[2] * rate[0]) + "</span></div>" +
-        '<div class="ocard__btns"><button data-k="tk" data-id="' + id + '" aria-pressed="' + taken + '">' + (taken ? "✓ Возьму" : "🛵 Взять заказ") + "</button></div></article>";
+        '<div class="ocard__btns"><button data-k="tk" data-id="' + id + '" aria-pressed="' + taken + '">' + (taken ? "✓ Возьму" : "🛵 Взять заказ") + "</button>" +
+        '<button class="is-danger" data-k="cx" data-id="' + id + '" aria-pressed="' + !!K.cx[id] + '">' + (K.cx[id] ? "✓ Будет отменён" : "❌ Отменить") + "</button></div>" +
+        (K.cx[id] ? '<p class="ocard__hint muted small">Клиент отказался — заказ закроется, товар вернётся в наличие, админ получит уведомление.</p>' : "") + "</article>";
     }).join("") : '<p class="empty">Свободных заказов нет. Новые придут в чат, если ты на смене.</p>');
 
     var h = D.h || [];
@@ -589,7 +595,8 @@
       var b = e.target.closest("[data-k]");
       if (b) {
         var k = b.dataset.k, id = b.dataset.id;
-        if (k === "tk") { if (K.tk[id]) delete K.tk[id]; else K.tk[id] = 1; }
+        if (k === "tk") { if (K.tk[id]) delete K.tk[id]; else { K.tk[id] = 1; delete K.cx[id]; } }
+        else if (k === "cx" && !(D.my || []).some(function (r) { return r[0] === +id; })) { if (K.cx[id]) delete K.cx[id]; else { K.cx[id] = 1; delete K.tk[id]; } }
         else {
           var was = K[k][id];
           delete K.go[id]; delete K.dn[id]; delete K.rl[id]; delete K.cx[id];

@@ -534,7 +534,27 @@ def admin_card_kb(o):
 
 
 def courier_offer_kb(o):
-    return kb([[btn("🛵 Взять заказ", "Ct:%s" % o["id"])]])
+    return kb([[btn("🛵 Взять заказ", "Ct:%s" % o["id"])], [btn("❌ Отменить заказ", "Cx:%s" % o["id"])]])
+
+
+def courier_confirm_kb(o):
+    return kb([[btn("❌ Да, отменить №%s" % o["id"], "Cy:%s" % o["id"])], [btn("← Нет, оставить", "Cn:%s" % o["id"])]])
+
+
+def courier_can_cancel(uid, o):
+    return o["status"] in ACTIVE and (courier_owns(uid, o) or (o["status"] == "new" and not o.get("courier")))
+
+
+def courier_cancel(uid, o):
+    """Курьер отменяет заказ (клиент отказался). Товар возвращается в наличие, админам — уведомление."""
+    if not courier_can_cancel(uid, o) or not set_status(o, "canceled"):
+        return False
+    for a in admins():
+        if str(a) != str(uid):
+            safe("sendMessage", {"chat_id": a, "parse_mode": "HTML",
+                                 "text": "❌ Курьер <b>%s</b> отменил заказ №%s (%s, %s)." % (
+                                     esc(courier_name(uid)), o["id"], esc(o.get("name") or ""), rub(int(o["total"])))})
+    return True
 
 
 def courier_mine_kb(o):
@@ -544,7 +564,7 @@ def courier_mine_kb(o):
         rows.append([btn("🚗 Выехал", "Cg:%s" % oid)])
     if o["status"] in ("taken", "delivering"):
         rows.append([btn("✅ Доставлен", "Cd:%s" % oid)])
-        rows.append([btn("↩️ Отказаться", "Cr:%s" % oid)])
+        rows.append([btn("↩️ Отказаться", "Cr:%s" % oid), btn("❌ Отменить", "Cx:%s" % oid)])
     if o.get("username"):
         rows.append([btn("💬 Написать клиенту", url="https://t.me/" + o["username"])])
     return kb(rows)
@@ -1478,6 +1498,28 @@ def handle_callback(cq):
         return toast(cq["id"], "Рассылка пошла 📣")
 
     # ── карточки заказов (курьер) ──
+    if data[:3] in ("Cx:", "Cy:", "Cn:"):
+        if not is_courier(uid):
+            return toast(cq["id"], "Ты не курьер. Напиши /courier пароль", True)
+        o = ORDERS["items"].get(data[3:])
+        if not o:
+            return toast(cq["id"], "Заказ не найден")
+        msg = cq.get("message") or {}
+        where = {"chat_id": uid, "message_id": msg.get("message_id")}
+        mine = courier_owns(uid, o)
+        if data[:2] == "Cn" or not courier_can_cancel(uid, o):
+            if msg.get("message_id") and o["status"] in ACTIVE:
+                safe("editMessageReplyMarkup", dict(where, reply_markup=courier_mine_kb(o) if mine else courier_offer_kb(o)))
+            return toast(cq["id"], None if data[:2] == "Cn" else "Этот заказ уже не отменить")
+        if data[:2] == "Cx":
+            if msg.get("message_id"):
+                safe("editMessageReplyMarkup", dict(where, reply_markup=courier_confirm_kb(o)))
+            return toast(cq["id"], "Точно отменить? Товар вернётся в наличие")
+        courier_cancel(uid, o)
+        persist()
+        refresh_staff_keyboards(skip=uid)
+        return toast(cq["id"], "Заказ №%s отменён" % o["id"])
+
     if data[:3] in ("Ct:", "Cg:", "Cd:", "Cr:"):
         if not is_courier(uid):
             return toast(cq["id"], "Ты не курьер. Напиши /courier пароль", True)
@@ -2109,13 +2151,8 @@ def handle_courier_batch(uid, d):
             report.append("↩️ №%s вернул в общий список" % oid)
     for oid in d.get("cx") or []:
         o = ORDERS["items"].get(str(oid))
-        if o and courier_owns(uid, o) and set_status(o, "canceled"):
+        if o and courier_cancel(uid, o):
             report.append("❌ №%s отменён, товар вернулся в наличие" % oid)
-            for a in admins():
-                if str(a) != str(uid):
-                    safe("sendMessage", {"chat_id": a, "parse_mode": "HTML",
-                                         "text": "❌ Курьер <b>%s</b> отменил заказ №%s (%s, %s)." % (
-                                             esc(courier_name(uid)), o["id"], esc(o.get("name") or ""), rub(int(o["total"])))})
     route_actions(uid, d, report, True)
     if d.get("sh") == 0 and c.get("on"):
         c["on"] = False
