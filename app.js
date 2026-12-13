@@ -147,10 +147,15 @@
     return S.cart.filter(function (it) { return S.byId[it.pid] && S.byId[it.pid].variants[it.vi]; })
       .map(function (it) { var p = S.byId[it.pid]; return { it: it, p: p, v: p.variants[it.vi].name, sum: priceFor(p, it.qty) }; });
   }
+  function discPct() { return (S.D && S.D.me && S.D.me.d) || 0; }
   function cartTotals() {
-    var n = 0, t = 0;
+    var n = 0, t = 0, pct = discPct();
     cartLines().forEach(function (l) { n += l.it.qty; t += l.sum; });
-    return { n: n, t: t };
+    var d = pct ? Math.round(t * pct / 100) : 0;   // так же считает бот
+    return { n: n, t: t - d, sub: t, disc: d, pct: pct };
+  }
+  function discRow(t, cls) {
+    return t.disc ? '<div class="' + cls + ' discrow"><span>🖤 Скидка «Гетто ЧБ» −' + t.pct + "%</span><span>−" + rub(t.disc) + "</span></div>" : "";
   }
   function tagOf(p) {
     var s = p.specs || [];
@@ -297,11 +302,12 @@
     if (me.a) html += '<p class="pf__act">🛵 Сейчас в работе: <b>' + me.a + " " + plural3(me.a, "заказ", "заказа", "заказов") + "</b></p>";
     var gs = me.gs || 30000;
     if (me.g || ghOpen) {
-      html += '<div class="pf__gh is-open"><div class="pf__gh-t"><b>Тема «Гетто ЧБ»</b><span>Открыта — она твоя</span></div>' +
+      html += '<div class="pf__gh is-open"><div class="pf__gh-t"><b>Тема «Гетто ЧБ»</b><span>Открыта — она твоя' +
+        (me.d ? ". Скидка " + me.d + "% на все заказы уже действует" : "") + "</span></div>" +
         (theme === "ghetto" ? '<span class="pf__gh-on">Включена</span>' : '<button class="pf__gh-btn" data-ghon="1">Включить</button>') + "</div>";
     } else {
       var pct = Math.min(100, Math.round((me.t || 0) / gs * 100));
-      html += '<div class="pf__gh"><div class="pf__gh-t"><b>🔒 Тема «Гетто ЧБ»</b><span>Чёрно-белая, уличная. Откроется, когда наберёшь покупок на ' + rub(gs) + "</span></div>" +
+      html += '<div class="pf__gh"><div class="pf__gh-t"><b>🔒 Тема «Гетто ЧБ»</b><span>Чёрно-белая, уличная' + (me.gd ? ", плюс скидка " + me.gd + "% на все заказы" : "") + ". Откроется, когда наберёшь покупок на " + rub(gs) + "</span></div>" +
         '<div class="pf__bar"><i style="width:' + pct + '%"></i></div><div class="pf__bar-l"><span>' + rub(me.t || 0) + "</span><span>осталось " + rub(Math.max(0, gs - (me.t || 0))) + "</span></div>" +
         '<form class="pf__key" id="pfKey" autocomplete="off"><input id="pfKeyIn" placeholder="Есть ключ? GH-XXXX-XXXX" maxlength="12" autocapitalize="characters" spellcheck="false">' +
         '<button type="submit">Активировать</button></form></div>';
@@ -341,7 +347,8 @@
     $("pCat").textContent = cat ? cat.title : "";
     $("pName").textContent = p.name;
     $("pPrice").textContent = priceLabel(p);
-    $("pPack").textContent = p.pack ? "пачка " + p.pack.qty + " шт — " + rub(p.pack.price) : "";
+    $("pPack").textContent = (p.pack ? "пачка " + p.pack.qty + " шт — " + rub(p.pack.price) : "") +
+      (discPct() ? (p.pack ? " · " : "") + "🖤 твоя скидка −" + discPct() + "% посчитается в корзине" : "");
     $("pSpecs").innerHTML = (p.specs || []).map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("");
     $("pTiers").innerHTML = p.tiers ? '<div class="tiers">' + p.tiers.slice().sort(function (a, b) { return a[0] - b[0]; })
       .map(function (t) { return "<div><span>от " + t[0] + " шт</span><b>" + rub(t[1]) + " за шт</b></div>"; }).join("") + "</div>" : "";
@@ -428,8 +435,9 @@
         '</output><button data-ci="' + i + '" data-d="1" aria-label="Больше"' + (canPlus ? "" : " disabled") + ">+</button></div></div>";
     }).join("");
     var t = cartTotals();
-    $("cartTotal").innerHTML = '<div class="freeline"><span>🚚 Доставка</span><b>бесплатно</b></div>' +
-      '<div class="total__row"><span class="muted">Итого, ' + t.n + ' шт</span><b class="chrome">' + rub(t.t) + "</b></div>";
+    $("cartTotal").innerHTML = '<div class="freeline"><span>🚚 Доставка</span><b>бесплатно</b></div>' + discRow(t, "freeline") +
+      '<div class="total__row"><span class="muted">Итого, ' + t.n + " шт</span><b>" + (t.disc ? '<s class="oldsum">' + rub(t.sub) + "</s> " : "") +
+      '<span class="chrome">' + rub(t.t) + "</span></b></div>";
   }
   function changeLine(i, d) {
     var l = cartLines()[i];
@@ -657,7 +665,7 @@
       return "<div><span>" + esc(l.p.name) + ", " + esc(l.v) + " × " + l.it.qty + "</span><span>" + rub(l.sum) + "</span></div>";
     }).join("");
     var t = cartTotals();
-    $("summary").innerHTML = html + '<div class="summary__free"><span>🚚 Доставка</span><span>0 ₽</span></div>' +
+    $("summary").innerHTML = html + '<div class="summary__free"><span>🚚 Доставка</span><span>0 ₽</span></div>' + discRow(t, "summary__free") +
       '<div class="sum"><span>Итого</span><span>' + rub(t.t) + "</span></div>";
     $("coErr").textContent = "";
     renderZonesNote();

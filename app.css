@@ -352,6 +352,8 @@ body.is-panel #app,body.is-panel .gate{display:none!important}
 .ocard__btns button.is-danger[aria-pressed="true"]{background:#c4373a;color:#fff}
 .ocard__hint{margin:8px 2px 0}
 .is-reset{opacity:.35;text-decoration:line-through}
+.discrow span:last-child{font-weight:800}
+.oldsum{margin-right:6px;font-size:.62em;font-weight:600;color:var(--muted)}
 .topreset{margin-top:16px}
 .topreset+p{margin-top:8px}
 .tel{color:var(--text);font-weight:600}

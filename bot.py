@@ -57,7 +57,8 @@ SHOP_NAME = SHOP.get("name", "JUUG SHOP")
 PER_ITEM = int(CONFIG.get("courier_per_item", 100))     # курьеру с каждой проданной штуки
 SHIFT_FEE = int(CONFIG.get("courier_shift_fee", 600))   # курьеру за выход (смену)
 RESULTS_HOUR = int(CONFIG.get("top_results_hour", 12))    # во сколько (по часам сервера) 1-го числа разослать итоги месяца
-GHETTO_SUM = int(CONFIG.get("ghetto_theme_sum", 30000))   # тема «Гетто ЧБ» открывается за столько ₽ доставленных покупок
+GHETTO_SUM = int(CONFIG.get("ghetto_theme_sum", 30000))
+GHETTO_DISCOUNT = int(CONFIG.get("ghetto_discount", 5))    # скидка в % на все заказы тем, кому открыта «Гетто ЧБ» (0 — выключить)   # тема «Гетто ЧБ» открывается за столько ₽ доставленных покупок
 
 STATE_PATH = os.path.join(DATA, "state.json")
 ORDERS_PATH = os.path.join(DATA, "orders.json")
@@ -435,7 +436,7 @@ def pay_line(co):
     return ""
 
 
-def order_summary(items, co):
+def order_summary(items, co, pct=0):
     lines = lines_of(items)
     n = sum(l[0]["qty"] for l in lines)
     total = sum(l[3] for l in lines)
@@ -451,7 +452,12 @@ def order_summary(items, co):
     if co.get("comment"):
         out.append("Комментарий: %s" % esc(co["comment"]))
     out.append("")
-    out.append("Итого: <b>%d шт · %s</b>" % (n, rub(total)))
+    if pct:
+        d = disc_sum(total, pct)
+        out.append("🖤 Скидка «Гетто ЧБ» −%d%%: <b>−%s</b>" % (pct, rub(d)))
+        out.append("Итого: <b>%d шт · %s</b> <s>%s</s>" % (n, rub(total - d), rub(total)))
+    else:
+        out.append("Итого: <b>%d шт · %s</b>" % (n, rub(total)))
     return "\n".join(out)
 
 
@@ -478,7 +484,9 @@ def place_order(uid, frm, items, co):
     z = blocked_zone(co.get("address"), co.get("geo"))
     if z:
         return "В район «%s» доставка не работает. Укажи другой адрес." % z
-    total = sum(l[3] for l in lines)
+    sub = sum(l[3] for l in lines)
+    pct = ghetto_discount(uid)
+    total = sub - disc_sum(sub, pct)
     oid = ORDERS["next"]
     ORDERS["next"] += 1
     o = {"id": oid, "uid": uid, "name": short_name(frm), "username": frm.get("username"),
@@ -488,7 +496,9 @@ def place_order(uid, frm, items, co):
          "method": "delivery", "address": co.get("address"), "phone": co.get("phone"),
          "geo": co.get("geo"), "comment": co.get("comment"), "pay": co.get("pay"), "change": co.get("change"),
          "status": "new", "courier": None, "msgs": []}
-    o["summary"] = order_summary(o["items"], co)
+    if pct:
+        o["sub"], o["disc_pct"] = sub, pct
+    o["summary"] = order_summary(o["items"], co, pct)
     ORDERS["items"][str(oid)] = o
     for it in o["items"]:
         change_stock(it["pid"], it["vi"], -it["qty"])
@@ -933,6 +943,18 @@ def spent_total(uid):
     return sum(int(o["total"]) for o in ORDERS["items"].values() if str(o.get("uid")) == str(uid) and o["status"] == "done")
 
 
+def ghetto_discount(uid):
+    """Скидка в %: только тем, кому тема открылась за покупки или по ключу (у админов доступ служебный — без скидки)."""
+    if GHETTO_DISCOUNT <= 0:
+        return 0
+    u = user(int(uid))
+    return GHETTO_DISCOUNT if (u.get("ghetto") or u.get("ghetto_auto") or spent_total(uid) >= GHETTO_SUM) else 0
+
+
+def disc_sum(sub, pct):
+    return int(sub * pct / 100.0 + 0.5) if pct else 0
+
+
 def ghetto_open(uid):
     uid = int(uid)
     return uid in admins() or bool(user(uid).get("ghetto")) or spent_total(uid) >= GHETTO_SUM
@@ -958,7 +980,8 @@ def redeem_key(uid, code, frm=None):
     k["uid"], k["used_ts"] = int(uid), time.time()
     k["name"] = (short_name(frm) if frm else "") or k.get("name") or str(uid)
     persist()
-    send_keyboard(uid, "🖤 <b>Тема «Гетто ЧБ» открыта!</b>\nОткрой витрину → 🎨 справа вверху → «Гетто ЧБ».")
+    send_keyboard(uid, "🖤 <b>Тема «Гетто ЧБ» открыта!</b>\nОткрой витрину → 🎨 справа вверху → «Гетто ЧБ».%s" % (
+        ("\n\n💸 И теперь у тебя <b>скидка %d%%</b> на все заказы — она считается сама в корзине." % GHETTO_DISCOUNT) if GHETTO_DISCOUNT else ""))
 
 
 def check_ghetto_unlock(o):
@@ -972,7 +995,9 @@ def check_ghetto_unlock(o):
         u["ghetto_auto"] = True
         persist()
         send_keyboard(uid, "🖤 <b>Ты набрал покупок на %s — открыта тема «Гетто ЧБ»!</b>\n"
-                           "Открой витрину → 🎨 справа вверху → «Гетто ЧБ»." % rub(total))
+                           "Открой витрину → 🎨 справа вверху → «Гетто ЧБ».%s" % (rub(total), (
+                               "\n\n💸 И теперь у тебя <b>скидка %d%%</b> на все заказы — она считается сама в корзине." % GHETTO_DISCOUNT)
+                               if GHETTO_DISCOUNT else ""))
 
 
 def theme_keys_rows(limit=15):
@@ -990,7 +1015,7 @@ def customer_profile(uid, keep=8):
     rank = [r[0] for r in month_ranking()]
     place = rank.index(str(uid)) + 1 if str(uid) in rank else 0
     return {"n": (name or "")[:20], "c": len(done), "q": sum(items_count(o) for o in done), "t": total,
-            "a": len(act), "p": place, "g": 1 if ghetto_open(uid) else 0, "gs": GHETTO_SUM, "since": mine[0]["date"][:5] if mine else "",
+            "a": len(act), "p": place, "g": 1 if ghetto_open(uid) else 0, "gs": GHETTO_SUM, "d": ghetto_discount(uid), "gd": GHETTO_DISCOUNT, "since": mine[0]["date"][:5] if mine else "",
             "h": [[o["id"], o["date"], items_count(o), int(o["total"]), o["status"], items_short(o, 60)] for o in mine[-keep:][::-1]]}
 
 
