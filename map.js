@@ -58,14 +58,17 @@
     return loading;
   }
 
+  function tiles(L) {
+    return L.tileLayer("https://tile{s}.maps.2gis.com/tiles?x={x}&y={y}&z={z}&v=1.5&r=g&ts=online_sd",
+      { subdomains: "0123", maxZoom: 18, attribution: '<a href="https://2gis.ru/zlatoust" target="_blank" rel="noopener">© 2ГИС</a>' });
+  }
   /* Рисует карту в контейнере. onPick(lat, lon) — тап по карте */
   function init(el, onPick) {
     return loadLeaflet().then(function (L) {
       if (map) { setTimeout(function () { map.invalidateSize(); }, 60); return map; }
       map = L.map(el, { zoomControl: false, attributionControl: true, tap: true }).setView(CENTER, 12);
       // Подложка 2ГИС; тёмный вид — фильтром из темы (--tile-filter в app.css)
-      L.tileLayer("https://tile{s}.maps.2gis.com/tiles?x={x}&y={y}&z={z}&v=1.5&r=g&ts=online_sd",
-        { subdomains: "0123", maxZoom: 18, attribution: '<a href="https://2gis.ru/zlatoust" target="_blank" rel="noopener">© 2ГИС</a>' }).addTo(map);
+      tiles(L).addTo(map);
       L.control.zoom({ position: "bottomright" }).addTo(map);
       zones.forEach(function (z) {
         if (z.lat == null || !z.r) return;
@@ -142,5 +145,5 @@
   }
 
   window.JMap = { gisLink: gisLink, setZones: setZones, zoneByText: zoneByText, zoneByPoint: zoneByPoint, init: init, setPin: setPin,
-    geocode: geocode, reverse: reverse, zones: function () { return zones; } };
+    geocode: geocode, reverse: reverse, loadLeaflet: loadLeaflet, tiles: tiles, zones: function () { return zones; } };
 })();

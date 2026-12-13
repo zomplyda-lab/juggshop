@@ -495,3 +495,246 @@ html[data-theme="light"] .hero__logo,html[data-theme="light"] .gate__logo{mix-bl
 .qrow span{flex:1}
 .qrow button{font-size:13px;color:var(--muted)}
 .tag-new{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--chrome);color:var(--ink);font-size:10px;font-weight:700;vertical-align:2px}
+
+/* ── маршрут курьера ── */
+.rt__head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 10px;flex-wrap:wrap}
+.rt__head>div:first-child{display:flex;flex-direction:column;gap:2px}
+.rt__head .muted{font-size:13px}
+.rt__tools{display:flex;gap:8px}
+.rt__tools .pbtn{height:38px;padding:0 13px;font-size:14px;display:inline-flex;align-items:center;text-decoration:none}
+.rt__map{height:300px;border-radius:var(--r-m);overflow:hidden;border:1px solid var(--line);background:#0d0d10}
+.rt__start{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 12px;border-radius:var(--r-m);background:var(--plate-2);border:1px solid var(--line)}
+.rt__home{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--chrome);color:var(--ink);font-weight:800}
+.rt__stop{position:relative;display:flex;gap:12px;margin-top:8px;padding:12px;border-radius:var(--r-m);background:var(--plate);border:1px solid var(--line)}
+.rt__stop::before{content:"";position:absolute;left:26px;top:-9px;height:9px;border-left:2px dashed var(--line)}
+.rt__stop.is-off{opacity:.55}
+.rt__num{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#ff3b55;color:#fff;font-weight:800;font-size:14px}
+.rt__body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.rt__addr{font-weight:700;font-size:15px;line-height:1.3}
+.rt__addr .pill{margin-left:4px;vertical-align:1px}
+.rt__who{font-size:14px}
+.rt__user{color:#5aa9ff;font-weight:600}
+.rt__meta{font-size:13px}
+.rt__btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.rt__btns button{height:36px;padding:0 11px;border-radius:10px;background:var(--plate-2);border:1px solid var(--line);font-weight:600;font-size:13px}
+.rt__btns button[data-a="warn"]{background:var(--chrome);color:var(--ink);border-color:transparent}
+.rt__btns button[data-a="up"],.rt__btns button[data-a="down"],.rt__btns button[data-a="del"]{width:36px;padding:0}
+.rt__btns button:disabled{opacity:.35}
+.rt__restore{width:100%;margin-top:10px;height:40px;border-radius:var(--r-m);border:1px dashed var(--line);color:var(--muted);font-size:14px}
+.rt__note{margin:12px 2px 4px}
+.rtpin{display:grid!important;place-items:center;border-radius:50%;background:#ff3b55;color:#fff;font:800 14px/1 var(--body,system-ui);
+  border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.rtpin--home{background:#141417;color:#fff;font-size:18px}
+.rtpin--own{background:#2f7bff}
+.rtpin--off{background:#777;opacity:.7}
+.rtpop{font-size:13px;line-height:1.4;min-width:170px}
+.rtpop .muted{color:#777}
+.rtpop__btns{display:flex;gap:6px;margin-top:8px}
+.rtpop__btns button{flex:1;height:32px;border-radius:8px;border:0;background:#141417;color:#fff;font-weight:600;font-size:12px;cursor:pointer}
+.rtsheet{position:fixed;inset:0;z-index:200;display:flex;align-items:flex-end}
+.rtsheet__bg{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.rtsheet__box{position:relative;width:100%;max-height:85vh;overflow:auto;padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+  border-radius:20px 20px 0 0;background:var(--plate);border-top:1px solid var(--line);animation:rtup .2s ease-out}
+.rtsheet__box h3{margin:0 0 4px;font-size:18px}
+.rtsheet__box .pform{padding:0;background:none;border:0}
+.rtsheet__col{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.rtsheet .err{margin:0;color:#ff6b7a;font-size:13px;min-height:16px}
+@keyframes rtup{from{transform:translateY(30px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.rtsheet__box{animation:none}}
+
+/* ── профиль покупателя ── */
+.pfbtn{position:absolute;top:12px;left:12px;z-index:6;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  background:var(--plate);border:1px solid var(--line);font-size:17px}
+.pf__hero{display:flex;align-items:center;gap:14px;margin:6px 0 16px}
+.pf__hero>div:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pf__hero b{font:900 22px/1.1 var(--display);letter-spacing:-.02em}
+.pf__ava{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--chrome);color:var(--ink);font:900 24px/1 var(--display)}
+.pf__place{flex:none;height:34px;padding:0 12px;border-radius:999px;background:var(--plate-2);border:1px solid var(--line);font-weight:700;font-size:13px}
+.pf__stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pf__stats>div{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--r-m);background:var(--plate);border:1px solid var(--line)}
+.pf__stats>div b{font:900 20px/1 var(--display)}
+.pf__stats>div span{font-size:12px;color:var(--muted)}
+.pf__stats .pf__big{grid-column:1/-1;padding:16px}
+.pf__stats .pf__big b{font-size:38px;letter-spacing:-.03em}
+.pf__act{margin:12px 0 0;padding:12px 14px;border-radius:var(--r-m);background:var(--plate-2);border:1px solid var(--line);font-size:14px}
+.pf__h{margin:22px 0 8px;font:900 18px/1 var(--display)}
+.pf__ord{padding:12px 0;border-bottom:1px solid var(--line)}
+.pf__ord.is-off{opacity:.5}
+.pf__ord-top{display:flex;align-items:center;gap:8px;font-size:14px}
+.pf__ord-top .muted{flex:1}
+.pf__ord-items{margin-top:4px;font-size:13px;color:var(--muted)}
+.pf__ord-sum{display:flex;justify-content:space-between;margin-top:4px;font-size:14px}
+.pf__st{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#2b3a55;color:#cfe0ff}
+.pf__st--done{background:#1c3b26;color:#b9e8c4}
+.pf__st--canceled{background:#3b1c20;color:#ffb3ba}
+.pf__note{margin-top:14px}
+.rt__mode{margin:0 0 8px}
+.rt__status{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;padding:10px 12px;border-radius:var(--r-m);
+  background:var(--plate-2);border:1px solid var(--line);font-size:13px;line-height:1.35}
+.rt__status.is-manual{border-style:dashed}
+.rt__status button{flex:none;height:32px;padding:0 12px;border-radius:999px;background:var(--chrome);color:var(--ink);font-weight:700;font-size:13px}
+.rt__dist{font-size:14px}
+.rt__dist b{font-weight:800}
+.rt__badge{align-self:flex-start;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;background:var(--plate-2);border:1px solid var(--line);color:var(--muted)}
+.rt__badge--near{background:#1c3b26;border-color:transparent;color:#b9e8c4}
+.rt__stop.is-near{border-color:#2e6b3f;box-shadow:0 0 0 1px #2e6b3f inset}
+.rt__head .pbtn{height:38px;padding:0 13px;font-size:14px;display:inline-flex;align-items:center;text-decoration:none}
+
+/* ══ тема «Гетто ЧБ»: ксерокс-плакат на бетоне — только чёрное, белое и зерно ══ */
+.thmenu i.t-ghetto{background:repeating-linear-gradient(45deg,#000 0 3px,#fff 3px 5px)}
+.thmenu button.is-locked{color:var(--muted)}
+.th-lock{margin-left:auto;font-size:13px}
+html[data-theme="ghetto"]{--black:#050505;--plate:#0e0e0e;--plate-2:#171717;--line:#303030;--text:#f4f4f4;--muted:#8f8f8f;
+  --soft:#d6d6d6;--ph:#5a5a5a;--ink:#000;--chrome:#f4f4f4;--chrome-flat:#f4f4f4;--red:#f4f4f4;
+  --r-s:3px;--r-m:5px;--r-l:8px;
+  --tile-filter:grayscale(1) invert(1) contrast(1.15) brightness(.85);
+  background:
+    radial-gradient(120% 80% at 50% 0%,transparent 40%,rgba(0,0,0,.85) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23c)'/%3E%3C/svg%3E"),
+    #050505}
+html[data-theme="ghetto"] body{background:transparent}
+/* живое плёночное зерно поверх всего */
+html[data-theme="ghetto"] body::after{content:"";position:fixed;inset:-50%;z-index:40;pointer-events:none;opacity:.13;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  animation:ghgrain .5s steps(4) infinite}
+@keyframes ghgrain{0%{transform:translate(0,0)}25%{transform:translate(-4%,3%)}50%{transform:translate(3%,-5%)}75%{transform:translate(-2%,-2%)}100%{transform:translate(4%,2%)}}
+@media (prefers-reduced-motion:reduce){html[data-theme="ghetto"] body::after{animation:none}}
+/* всё фото — жёсткий чёрно-белый ксерокс */
+html[data-theme="ghetto"] .card__img img,html[data-theme="ghetto"] .sheet__img img,html[data-theme="ghetto"] .hit img,
+html[data-theme="ghetto"] .line img,html[data-theme="ghetto"] .tt img{filter:grayscale(1) contrast(1.45) brightness(1.04)}
+html[data-theme="ghetto"] .hero__logo{filter:grayscale(1) contrast(1.6) brightness(1.15)}
+/* подпись под стволом — сжатый жирный дрилл-шрифт, без плашек */
+html[data-theme="ghetto"] .hero{position:relative;padding-bottom:46px}
+html[data-theme="ghetto"] .hero__sub{position:relative;z-index:2;max-width:none;margin-top:2px;color:#f4f4f4;font:900 14px/1 var(--display);
+  text-transform:uppercase;letter-spacing:.03em;transform:scaleY(1.45);transform-origin:50% 0}
+html[data-theme="ghetto"] .hero__sub b{color:#f4f4f4}
+/* карточки — плакаты на скотче */
+html[data-theme="ghetto"] .card{border-color:#2a2a2a;box-shadow:4px 4px 0 #000}
+html[data-theme="ghetto"] .card__name,html[data-theme="ghetto"] .page__head h2,html[data-theme="ghetto"] .phead h1{letter-spacing:-.04em}
+html[data-theme="ghetto"] .chip[aria-pressed="true"],html[data-theme="ghetto"] .btn--chrome,html[data-theme="ghetto"] .pbtn:not(.pbtn--ghost),
+html[data-theme="ghetto"] .ptabs button[aria-selected="true"]{background:#f4f4f4;color:#000;box-shadow:3px 3px 0 #4a4a4a}
+html[data-theme="ghetto"] .chrome{color:#f4f4f4;background:none}
+html[data-theme="ghetto"] .search{border-radius:3px;border-color:#3a3a3a}
+html[data-theme="ghetto"] .bar{background:linear-gradient(rgba(5,5,5,.95) 78%,transparent)}
+html[data-theme="ghetto"] .ptabs{background:rgba(5,5,5,.96)}
+html[data-theme="ghetto"] .pill--new,html[data-theme="ghetto"] .pill--taken,html[data-theme="ghetto"] .pill--go,html[data-theme="ghetto"] .pf__st{background:#f4f4f4;color:#000}
+html[data-theme="ghetto"] .pill--done,html[data-theme="ghetto"] .pf__st--done{background:#2a2a2a;color:#f4f4f4}
+html[data-theme="ghetto"] .pill--cancel,html[data-theme="ghetto"] .pf__st--canceled{background:transparent;color:#8f8f8f;border:1px solid #444}
+html[data-theme="ghetto"] .rt__num,html[data-theme="ghetto"] .rtpin{background:#f4f4f4;color:#000}
+html[data-theme="ghetto"] .rt__user{color:#f4f4f4;text-decoration:underline}
+html[data-theme="ghetto"] .rt__badge--near{background:#f4f4f4;color:#000}
+html[data-theme="ghetto"] .rt__stop.is-near{border-color:#f4f4f4;box-shadow:none}
+html[data-theme="ghetto"] .gis{background:#f4f4f4;color:#000}
+
+/* профиль: блок темы */
+.pf__gh{margin-top:12px;padding:14px;border-radius:var(--r-m);background:#050505;color:#f4f4f4;border:1px solid #333;position:relative;overflow:hidden;
+  background-image:repeating-linear-gradient(-45deg,transparent 0 10px,rgba(255,255,255,.035) 10px 11px)}
+.pf__gh.is-open{display:flex;align-items:center;gap:12px}
+.pf__gh-t{display:flex;flex-direction:column;gap:3px;flex:1}
+.pf__gh-t b{font:900 17px/1.1 var(--display);letter-spacing:-.02em}
+.pf__gh-t span{font-size:13px;color:#9a9a9a}
+.pf__gh-btn{flex:none;height:38px;padding:0 16px;background:#f4f4f4;color:#000;font-weight:800;border-radius:3px;box-shadow:3px 3px 0 #4a4a4a}
+.pf__gh-on{flex:none;font-size:13px;font-weight:700;color:#f4f4f4}
+.pf__bar{height:8px;margin-top:12px;background:#222;border-radius:2px;overflow:hidden}
+.pf__bar i{display:block;height:100%;background:#f4f4f4}
+.pf__bar-l{display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:#9a9a9a}
+.pf__key{display:flex;gap:8px;margin-top:12px}
+.pf__key input{flex:1;min-width:0;height:42px;padding:0 12px;border-radius:3px;border:1px solid #3a3a3a;background:#000;color:#f4f4f4;
+  font:600 15px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}
+.pf__key button{flex:none;height:42px;padding:0 14px;border-radius:3px;background:#f4f4f4;color:#000;font-weight:800;font-size:14px}
+
+/* админка: ключи */
+.gkbox{display:flex;gap:14px;align-items:center;margin-top:12px;padding:14px;border-radius:var(--r-m);background:#050505;color:#f4f4f4;border:1px solid #333}
+.gkbox .muted{color:#9a9a9a;margin:4px 0 0}
+.gkbox__art{flex:none;width:54px;height:54px;display:grid;place-items:center;background:#f4f4f4;color:#000;font:900 22px/1 var(--display);
+  transform:rotate(-4deg);box-shadow:3px 3px 0 #4a4a4a}
+.gkcount{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.gkcount button{height:42px;border-radius:var(--r-s);background:var(--plate-2);border:1px solid var(--line);font-weight:800}
+.gkcount button[aria-pressed="true"]{background:var(--chrome);color:var(--ink);border-color:transparent}
+.gkrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.gkrow code{font:600 14px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em}
+
+/* ── «Гетто ЧБ»: глок, камера наблюдения, пробоины, выстрел ── */
+.ghglock,.ghcam,.ghholes{display:none}
+html[data-theme="ghetto"] .ghglock{display:block;position:relative;z-index:1;width:min(340px,88%);margin:-4px auto 10px;transform:rotate(-5deg);
+  cursor:pointer;-webkit-user-select:none;user-select:none;filter:drop-shadow(0 16px 18px rgba(0,0,0,.85))}
+.ghglock svg{display:block;width:100%;height:auto;overflow:visible}
+.ghglock .slide{transform-box:fill-box}
+.ghglock.is-fire .slide{animation:ghrecoil .2s cubic-bezier(.2,.9,.3,1)}
+@keyframes ghrecoil{0%{transform:translateX(0)}25%{transform:translateX(-7%)}100%{transform:translateX(0)}}
+.ghglock.is-fire svg{animation:ghkick .26s ease-out}
+@keyframes ghkick{25%{transform:rotate(-7deg) translateX(-6px)}100%{transform:none}}
+.ghglock__flash{position:absolute;left:97.5%;top:23%;width:70px;height:46px;margin:-23px 0 0 -6px;opacity:0;pointer-events:none;
+  background:radial-gradient(closest-side,#fff 0,#fff 30%,rgba(255,255,255,.55) 55%,transparent 100%);
+  clip-path:polygon(0 50%,30% 30%,40% 0,52% 32%,100% 50%,52% 68%,40% 100%,30% 70%)}
+.ghglock.is-fire .ghglock__flash{animation:ghmuzzle .12s ease-out}
+@keyframes ghmuzzle{0%{opacity:1;transform:scale(.6)}60%{opacity:1;transform:scale(1.1)}100%{opacity:0;transform:scale(1.2)}}
+.ghcase{position:absolute;left:66%;top:14%;width:5px;height:11px;border-radius:1px;pointer-events:none;
+  background:linear-gradient(90deg,#7a7a7a,#f0f0f0 45%,#9a9a9a);animation:ghcase .85s cubic-bezier(.25,.6,.5,1) forwards}
+@keyframes ghcase{0%{transform:translate(0,0) rotate(0)}40%{transform:translate(calc(var(--dx) * .6),-62px) rotate(calc(var(--rot) * .5))}
+  100%{transform:translate(var(--dx),40px) rotate(var(--rot));opacity:0}}
+/* рамка камеры наблюдения вокруг шапки */
+html[data-theme="ghetto"] .ghcam{display:block;position:absolute;inset:8px 8px 6px;z-index:3;pointer-events:none;
+  font:700 10px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;color:#e8e8e8;
+  background:
+    linear-gradient(#e8e8e8,#e8e8e8) 0 0/18px 2px no-repeat,linear-gradient(#e8e8e8,#e8e8e8) 0 0/2px 18px no-repeat,
+    linear-gradient(#e8e8e8,#e8e8e8) 100% 0/18px 2px no-repeat,linear-gradient(#e8e8e8,#e8e8e8) 100% 0/2px 18px no-repeat,
+    linear-gradient(#e8e8e8,#e8e8e8) 0 100%/18px 2px no-repeat,linear-gradient(#e8e8e8,#e8e8e8) 0 100%/2px 18px no-repeat,
+    linear-gradient(#e8e8e8,#e8e8e8) 100% 100%/18px 2px no-repeat,linear-gradient(#e8e8e8,#e8e8e8) 100% 100%/2px 18px no-repeat,
+    repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px)}
+.ghcam span{position:absolute}
+.ghcam__rec{left:10px;bottom:10px;display:flex;align-items:center;gap:6px}
+.ghcam__rec::before{content:"";width:7px;height:7px;border-radius:50%;background:#f4f4f4;animation:ghrec 1.2s steps(1) infinite}
+@keyframes ghrec{50%{opacity:0}}
+.ghcam__t{right:10px;bottom:10px;font-variant-numeric:tabular-nums;white-space:pre}
+.ghcam__id{left:50%;top:10px;transform:translateX(-50%);opacity:.7;white-space:nowrap}
+html[data-theme="ghetto"] .ghholes{display:block;position:fixed;inset:0;z-index:0;pointer-events:none}
+.ghholes i{position:absolute;width:44px;height:44px;transform:translate(-50%,-50%) scale(var(--s,1));opacity:.55}
+.ghholes svg,.ghshot svg{display:block;width:100%;height:100%}
+.ghshot{position:absolute;z-index:24;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none;transform:rotate(var(--r));
+  animation:ghhit .18s cubic-bezier(.2,1.6,.4,1)}
+@keyframes ghhit{from{transform:rotate(var(--r)) scale(1.9);opacity:0}}
+.ghflash{position:fixed;inset:0;z-index:60;pointer-events:none;
+  background:radial-gradient(130px 130px at var(--x) var(--y),rgba(255,255,255,.9) 0,rgba(255,255,255,.35) 25%,transparent 65%);
+  animation:ghflash .3s ease-out forwards}
+@keyframes ghflash{0%{opacity:1}100%{opacity:0}}
+.hero.is-shake{animation:ghshake .3s cubic-bezier(.36,.07,.19,.97)}
+@keyframes ghshake{10%,90%{transform:translate(-2px,1px)}20%,80%{transform:translate(4px,-2px)}30%,50%,70%{transform:translate(-6px,2px)}40%,60%{transform:translate(6px,-2px)}}
+@media (prefers-reduced-motion:reduce){.ghcam__rec::before{animation:none}}
+/* в чёрно-белой теме и эмодзи чёрно-белые */
+html[data-theme="ghetto"] .tt__cup,html[data-theme="ghetto"] .pfbtn,html[data-theme="ghetto"] .thbtn,html[data-theme="ghetto"] .pf__place,
+html[data-theme="ghetto"] .pf__act,html[data-theme="ghetto"] .rt__btns,html[data-theme="ghetto"] .ocard__btns{filter:grayscale(1)}
+
+/* ── «Гетто ЧБ»: район — панельки, провода, рабица; таблички улиц ── */
+.ghcity{display:none}
+html[data-theme="ghetto"] .ghcity{display:block;position:absolute;left:0;right:0;bottom:0;height:300px;z-index:0;pointer-events:none;overflow:hidden;
+  -webkit-mask:linear-gradient(transparent,#000 22%);mask:linear-gradient(transparent,#000 22%)}
+.ghcity svg{position:absolute;left:0;right:0;bottom:0;width:100%;height:100%}
+.ghw{fill:#e9e9e9;opacity:var(--o)}
+.ghw--blink{animation:ghwin 6s steps(1) infinite}
+@keyframes ghwin{0%,62%{opacity:var(--o)}63%,70%{opacity:.05}71%,100%{opacity:var(--o)}}
+.ghshoes{animation:ghsway 5s ease-in-out infinite;transform-origin:276px 64px;transform-box:view-box}
+@keyframes ghsway{0%,100%{rotate:-4deg}50%{rotate:5deg}}
+.ghfence{position:absolute;left:0;right:0;bottom:0;height:64px;opacity:.5;
+  background:
+    repeating-linear-gradient(45deg,transparent 0 9px,#8a8a8a 9px 10px),
+    repeating-linear-gradient(-45deg,transparent 0 9px,#8a8a8a 9px 10px);
+  -webkit-mask:linear-gradient(transparent,#000 70%);mask:linear-gradient(transparent,#000 70%)}
+html[data-theme="ghetto"] .hero__logo{position:relative;z-index:1}
+html[data-theme="ghetto"] .hero__sub{text-shadow:0 2px 0 #000,0 0 10px #000}
+/* названия разделов — как адресные таблички на домах */
+html[data-theme="ghetto"] .sec{justify-self:start;margin:22px 0 4px;padding:9px 14px 8px;background:#f4f4f4;color:#000;font-size:22px;
+  letter-spacing:-.02em;border-radius:4px;box-shadow:inset 0 0 0 3px #f4f4f4,inset 0 0 0 5px #000,4px 4px 0 #000}
+@media (prefers-reduced-motion:reduce){.ghw--blink,.ghshoes{animation:none}}
+
+/* админка: фото и новые вкусы */
+.pq{width:100%;height:42px;margin:6px 0 4px;padding:0 12px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--plate);color:var(--text);font:inherit}
+.prow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.prow img{width:42px;height:42px;border-radius:8px;object-fit:cover;flex:none;background:#0a0a0a}
+.prow__t{flex:1;min-width:0;display:flex;flex-direction:column}
+.prow__t b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow__t small{font-size:12px;color:var(--muted)}
+.prow button{flex:none;height:34px;padding:0 10px;border-radius:9px;background:var(--plate-2);border:1px solid var(--line);font-size:13px;font-weight:600}
+.nvform{display:grid;grid-template-columns:1fr 64px auto;gap:8px;padding:8px 0 12px}
+.nvform input{height:40px;padding:0 10px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--black);color:var(--text);font:inherit}
+.nvform .pbtn{height:40px;padding:0 12px}

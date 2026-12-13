@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -55,6 +56,7 @@ SHOP = CONFIG.get("shop", {})
 SHOP_NAME = SHOP.get("name", "JUUG SHOP")
 PER_ITEM = int(CONFIG.get("courier_per_item", 100))     # курьеру с каждой проданной штуки
 SHIFT_FEE = int(CONFIG.get("courier_shift_fee", 600))   # курьеру за выход (смену)
+GHETTO_SUM = int(CONFIG.get("ghetto_theme_sum", 30000))   # тема «Гетто ЧБ» открывается за столько ₽ доставленных покупок
 
 STATE_PATH = os.path.join(DATA, "state.json")
 ORDERS_PATH = os.path.join(DATA, "orders.json")
@@ -66,6 +68,10 @@ STATE.setdefault("users", {})
 STATE.setdefault("admins", [])
 STATE.setdefault("couriers", {})
 STATE.setdefault("offset", 0)
+STATE.setdefault("theme_keys", {})
+STATE.setdefault("img", {})       # pid -> путь картинки в репозитории витрины (img/....jpg)
+STATE.setdefault("photo_fid", {}) # pid -> file_id фото в Telegram (для объявлений)
+STATE.setdefault("xv", {})        # pid -> новые вкусы, добавленные к товарам из catalog.json
 ORDERS = load_json(ORDERS_PATH, {"next": 1001, "items": {}})
 # заказы от прошлых версий бота — дописываем недостающие поля
 for _o in ORDERS.get("items", {}).values():
@@ -89,6 +95,11 @@ def load_catalog():
     for x in EXTRA:
         if x.get("id") and x["id"] not in base_ids:
             CATALOG["products"].append(x)
+    for p in CATALOG["products"]:
+        if p.get("custom"):
+            continue
+        for n in STATE.get("xv", {}).get(p["id"], []):
+            p["variants"].append({"name": n, "stock": 0})
     PRODUCTS = {p["id"]: p for p in CATALOG["products"]}
     CATS = {c["id"]: c for c in CATALOG["categories"]}
     IDX = {p["id"]: i for i, p in enumerate(CATALOG["products"])}
@@ -583,16 +594,33 @@ def refresh_cards(o):
 
 
 def notify_new_order(o):
-    targets = set(admins())
+    """Новый заказ уходит курьерам на смене. Админам — только если взять его некому
+    (админ видит все заказы в «⚙️ Админке», а в чат ему приходят итоги выполненных)."""
+    on = [cuid for cuid, c in couriers().items() if c.get("on")]
+    for cuid in on:
+        send_card(int(cuid), o, "c")
+    targets = set()
     if CONFIG.get("orders_chat_id"):
         targets.add(int(CONFIG["orders_chat_id"]))
-    if not targets:
-        log("ВНИМАНИЕ: нет админов — заказ №%s никому не отправлен. Напиши боту /admin <пароль>" % o["id"])
+    if not on:
+        targets |= set(admins())
     for t in targets:
         send_card(t, o, "a")
-    for cuid, c in couriers().items():
-        if c.get("on"):
-            send_card(int(cuid), o, "c")
+    if not targets and not on:
+        log("ВНИМАНИЕ: заказ №%s никому не отправлен — нет курьеров на смене и админов." % o["id"])
+
+
+def notify_done(o):
+    """Админам — коротко о выполненном заказе: сколько штук и на какую сумму."""
+    today = [x for x in ORDERS["items"].values() if x["status"] == "done"
+             and datetime.fromtimestamp(x.get("done_ts") or 0).date() == datetime.now().date()]
+    t = ("✅ <b>Заказ №%s выполнен</b>\n📦 %d шт · 💰 %s · %s\n🛵 %s · 📍 %s\n\n"
+         "За сегодня: <b>%d</b> заказ. · <b>%d шт</b> · <b>%s</b>") % (
+        o["id"], items_count(o), rub(o["total"]), "переводом" if o.get("pay") == "transfer" else "наличными",
+        esc(courier_name(o["courier"])) if o.get("courier") else "без курьера", esc(o.get("address") or "—"),
+        len(today), sum(items_count(x) for x in today), rub(sum(int(x["total"]) for x in today)))
+    for a in admins():
+        safe("sendMessage", {"chat_id": a, "text": t, "parse_mode": "HTML", "disable_notification": False})
 
 
 CUSTOMER_TEXT = {
@@ -618,6 +646,11 @@ def tell_customer(o, st):
     rm = None
     if st == "done" and SHOP.get("reviews_url"):
         rm = kb([[btn("⭐️ Оставить отзыв", url=SHOP["reviews_url"])]])
+    if rm is None and st in ("done", "canceled"):
+        try:
+            rm = keyboard_for(int(o["uid"]))  # свежая кнопка витрины — в профиле сразу новые цифры
+        except Exception:
+            rm = None
     safe("sendMessage", {"chat_id": o["uid"], "text": text, "parse_mode": "HTML", "reply_markup": rm})
 
 
@@ -638,6 +671,12 @@ def set_status(o, st, quiet=False):
     refresh_cards(o)
     if not quiet:
         tell_customer(o, st)
+    if st == "done":
+        notify_done(o)
+        try:
+            check_ghetto_unlock(o)
+        except Exception:
+            traceback.print_exc()
     return True
 
 
@@ -761,15 +800,103 @@ def order_row_admin(o):
     return [o["id"], o["status"], int(o["courier"] or 0), int(o["total"]), items_count(o),
             (o.get("address") or "")[:90], (o.get("phone") or "")[:20], (o.get("name") or "")[:20],
             o["date"], items_short(o, 90), "t" if o.get("pay") == "transfer" else "c", int(o.get("change") or 0),
-            [[IDX[it["pid"]], int(it["vi"]), int(it["qty"])] for it in o.get("items", []) if it.get("pid") in IDX]]
+            [[IDX[it["pid"]], int(it["vi"]), int(it["qty"])] for it in o.get("items", []) if it.get("pid") in IDX],
+            o.get("geo") if isinstance(o.get("geo"), list) and len(o["geo"]) == 2 else 0,
+            (o.get("username") or "")[:32]]
+
+
+# ── тема «Гетто ЧБ»: открывается за GHETTO_SUM покупок или по ключу из админки ──
+KEY_RE = re.compile(r"^\s*(GH-[A-Z0-9]{4}-[A-Z0-9]{4})\s*$", re.I)
+KEY_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def spent_total(uid):
+    return sum(int(o["total"]) for o in ORDERS["items"].values() if str(o.get("uid")) == str(uid) and o["status"] == "done")
+
+
+def ghetto_open(uid):
+    uid = int(uid)
+    return uid in admins() or bool(user(uid).get("ghetto")) or spent_total(uid) >= GHETTO_SUM
+
+
+def new_theme_key():
+    while True:
+        k = "GH-%s-%s" % ("".join(secrets.choice(KEY_ABC) for _ in range(4)), "".join(secrets.choice(KEY_ABC) for _ in range(4)))
+        if k not in STATE["theme_keys"]:
+            STATE["theme_keys"][k] = {"ts": time.time(), "uid": None, "name": ""}
+            return k
+
+
+def redeem_key(uid, code, frm=None):
+    code = (code or "").strip().upper()
+    k = STATE["theme_keys"].get(code)
+    if not k:
+        return send_keyboard(uid, "🔑 Такого ключа нет. Проверь, что ввёл его без ошибок (вид: <code>GH-XXXX-XXXX</code>).")
+    if k.get("uid") and int(k["uid"]) != int(uid):
+        return send_keyboard(uid, "🔑 Этот ключ уже активировал другой покупатель.")
+    u = user(uid)
+    u["ghetto"] = True
+    k["uid"], k["used_ts"] = int(uid), time.time()
+    k["name"] = (short_name(frm) if frm else "") or k.get("name") or str(uid)
+    persist()
+    send_keyboard(uid, "🖤 <b>Тема «Гетто ЧБ» открыта!</b>\nОткрой витрину → 🎨 справа вверху → «Гетто ЧБ».")
+
+
+def check_ghetto_unlock(o):
+    """Покупатель перевалил за GHETTO_SUM — поздравляем и даём свежую кнопку витрины."""
+    uid = int(o["uid"])
+    u = user(uid)
+    if u.get("ghetto") or u.get("ghetto_auto"):
+        return
+    total = spent_total(uid)
+    if total >= GHETTO_SUM:
+        u["ghetto_auto"] = True
+        persist()
+        send_keyboard(uid, "🖤 <b>Ты набрал покупок на %s — открыта тема «Гетто ЧБ»!</b>\n"
+                           "Открой витрину → 🎨 справа вверху → «Гетто ЧБ»." % rub(total))
+
+
+def theme_keys_rows(limit=15):
+    items = sorted(STATE["theme_keys"].items(), key=lambda kv: kv[1].get("ts", 0))[-limit:][::-1]
+    return [[k, v.get("name") or ("✓" if v.get("uid") else "")] for k, v in items]
+
+
+def customer_profile(uid, keep=8):
+    """Профиль покупателя: сколько заказал (штук и рублей) и последние заказы."""
+    mine = sorted((o for o in ORDERS["items"].values() if str(o.get("uid")) == str(uid)), key=lambda o: o["id"])
+    done = [o for o in mine if o["status"] == "done"]
+    act = [o for o in mine if o["status"] in ACTIVE]
+    name = mine[-1].get("name") if mine else ""
+    place = 0
+    total = sum(int(o["total"]) for o in done)
+    if total:
+        sums = {}
+        for o in ORDERS["items"].values():
+            if o["status"] == "done":
+                sums[str(o.get("uid"))] = sums.get(str(o.get("uid")), 0) + int(o["total"])
+        place = 1 + sum(1 for v in sums.values() if v > total)
+    return {"n": (name or "")[:20], "c": len(done), "q": sum(items_count(o) for o in done), "t": total,
+            "a": len(act), "p": place, "g": 1 if ghetto_open(uid) else 0, "gs": GHETTO_SUM, "since": mine[0]["date"][:5] if mine else "",
+            "h": [[o["id"], o["date"], items_count(o), int(o["total"]), o["status"], items_short(o, 60)] for o in mine[-keep:][::-1]]}
 
 
 def build_payload(role, uid, trim=0):
     d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10)}
     if EXTRA:
-        d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or [])]
-                  for x in EXTRA]
+        d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or []),
+                   STATE["img"].get(x["id"]) or ""] for x in EXTRA]
+    xv = [[IDX[pid], names] for pid, names in STATE["xv"].items() if pid in IDX and names]
+    if xv:
+        d["xv"] = xv
+    im = [[IDX[pid], path] for pid, path in STATE["img"].items() if pid in IDX and not PRODUCTS[pid].get("custom")]
+    if im:
+        d["im"] = im
+    if role == "c":
+        d["me"] = customer_profile(uid, max(3, 8 - trim * 2))
     if role == "a":
+        d["g"] = 1
+        d["gk"] = theme_keys_rows(12 if trim < 2 else 5)
+        d["gs"] = GHETTO_SUM
         act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
         keep = max(3, 15 - trim * 4)
         d["o"] = [order_row_admin(o) for o in act[-keep:]]
@@ -1227,6 +1354,23 @@ def handle_callback(cq):
         toast(cq["id"], "Готово" if changed else "Без изменений")
         return
 
+    # ── фото и объявления о новинках ──
+    if data[:3] in ("Ap:", "An:", "Ax:"):
+        if not is_admin:
+            return toast(cq["id"], "Нет доступа")
+        pid = data[3:]
+        if data.startswith("Ap:"):
+            ask_photo(uid, pid, pid not in STATE.get("announced", []))
+            return toast(cq["id"])
+        if data.startswith("Ax:"):
+            u.pop("await_photo", None)
+            return toast(cq["id"], "Отменено")
+        u.pop("await_photo", None)
+        if pid in STATE.get("announced", []):
+            return toast(cq["id"], "Уже объявлено")
+        announce_product(pid, skip=uid)
+        return toast(cq["id"], "Рассылка пошла 📣")
+
     # ── карточки заказов (курьер) ──
     if data[:3] in ("Ct:", "Cg:", "Cd:", "Cr:"):
         if not is_courier(uid):
@@ -1562,6 +1706,37 @@ def handle_admin_batch(uid, d):
                          "<i>Перешли это сообщение курьеру. Ссылка одноразовая и действует 7 дней.</i>" % (esc(name), BOT_USERNAME, code))
         else:
             links.append("🛵 Приглашение курьера <b>%s</b>: пусть напишет боту <code>/start k%s</code>" % (esc(name), code))
+    nv_done = 0
+    for row in (d.get("nv") or [])[:40]:
+        try:
+            pi, name, qty = int(row[0]), str(row[1]).strip()[:40], max(0, min(int(row[2] if len(row) > 2 else 0), 9999))
+            p = CATALOG["products"][pi]
+        except (Exception,):
+            continue
+        if not name or any(v["name"].lower() == name.lower() for v in p["variants"]):
+            continue
+        x = next((x for x in EXTRA if x["id"] == p["id"]), None)
+        if x:
+            x["variants"].append({"name": name, "stock": 0})
+        else:
+            STATE["xv"].setdefault(p["id"], []).append(name)
+        load_catalog()
+        set_stock(p["id"], len(PRODUCTS[p["id"]]["variants"]) - 1, stock=qty)
+        nv_done += 1
+        report.append("🍓 %s: новый вкус «%s» (%d шт)" % (esc(p["name"]), esc(name), qty))
+    if nv_done:
+        save_json(EXTRA_PATH, EXTRA)
+    route_actions(uid, d, report, False)
+    try:
+        nk = max(0, min(int(d.get("gk") or 0), 10))
+    except (Exception,):
+        nk = 0
+    if nk:
+        keys = [new_theme_key() for _ in range(nk)]
+        report.append("🔑 Создано ключей на тему «Гетто ЧБ»: %d — они в сообщении выше." % nk)
+        links.append("🔑 <b>Ключи на тему «Гетто ЧБ»</b>\n\n" + "\n".join("<code>%s</code>" % k for k in keys) +
+                     "\n\n<i>Каждый ключ — на одного покупателя. Пусть отправит его боту сообщением "
+                     "или введёт в витрине: 👤 Профиль → «Есть ключ?».</i>")
     for cuid in d.get("rc") or []:
         c = couriers().pop(str(cuid), None)
         if c:
@@ -1572,6 +1747,202 @@ def handle_admin_batch(uid, d):
         safe("sendMessage", {"chat_id": uid, "text": t, "parse_mode": "HTML", "disable_web_page_preview": True})
     send_keyboard(uid, "<b>✅ Сохранено</b>\n" + ("\n".join(report) if report else "Изменений не было."))
     refresh_staff_keyboards(skip=uid)
+    # новые товары: просим фото и потом объявляем всем; «📷» у старого товара — просто ждём фото
+    for i, (pid, n, qty) in enumerate(added):
+        if i < len(added) - 1:
+            safe("sendMessage", {"chat_id": uid, "parse_mode": "HTML", "text": "🆕 <b>%s</b> добавлен." % esc(product_label(pid)),
+                                 "reply_markup": kb([[btn("📷 Добавить фото", "Ap:%s" % pid), btn("📣 Объявить без фото", "An:%s" % pid)]])})
+        else:
+            ask_photo(uid, pid, True)
+    ph = str(d.get("ph") or "")
+    if ph and ph in PRODUCTS and not added:
+        ask_photo(uid, ph, False)
+
+
+# ── маршрут: смена адреса и «курьер подъезжает» ──
+def change_address(o, addr, geo):
+    addr = str(addr or "").strip()[:120]
+    if not addr or o["status"] not in ACTIVE:
+        return False
+    old = o.get("address") or ""
+    o["address"] = addr
+    try:
+        o["geo"] = [round(float(geo[0]), 6), round(float(geo[1]), 6)] if isinstance(geo, list) and len(geo) == 2 else None
+    except (Exception,):
+        o["geo"] = None
+    if old and old in (o.get("summary") or ""):
+        o["summary"] = o["summary"].replace(esc(old), esc(addr)).replace(old, addr)
+    else:
+        o["summary"] = (o.get("summary") or "") + "\n📍 Новый адрес: %s" % esc(addr)
+    refresh_cards(o)
+    return True
+
+
+def notify_arrival(o, mins):
+    try:
+        mins = max(0, min(int(mins or 0), 60))
+    except (Exception,):
+        mins = 0
+    if mins:
+        t = "🛵 Курьер %s будет у тебя примерно через <b>%d мин</b>.\nЗаказ №%s · %s\nПодготовь, пожалуйста, оплату и выходи 🙌" % (
+            esc(SHOP_NAME), mins, o["id"], esc(o.get("address") or ""))
+    else:
+        t = "🛵 Курьер %s <b>уже на месте</b>!\nЗаказ №%s · %s\nВыходи, пожалуйста 🙌" % (esc(SHOP_NAME), o["id"], esc(o.get("address") or ""))
+    return bool(safe("sendMessage", {"chat_id": o["uid"], "text": t, "parse_mode": "HTML"}))
+
+
+def route_actions(uid, d, report, own_only):
+    for row in (d.get("ea") or [])[:30]:
+        try:
+            o = ORDERS["items"].get(str(int(row[0])))
+        except (Exception,):
+            continue
+        if not o or (own_only and not courier_owns(uid, o)):
+            continue
+        if change_address(o, row[1], row[2] if len(row) > 2 else None):
+            report.append("📍 №%s: новый адрес — %s" % (o["id"], esc(o["address"])))
+    for row in (d.get("nt") or [])[:10]:
+        try:
+            o = ORDERS["items"].get(str(int(row[0])))
+        except (Exception,):
+            continue
+        if not o or o["status"] not in ACTIVE or (own_only and not courier_owns(uid, o)):
+            continue
+        if own_only and o["status"] == "taken":
+            set_status(o, "delivering")
+        ok = notify_arrival(o, row[1] if len(row) > 1 else 0)
+        report.append(("📣 №%s: клиент предупреждён" if ok else "⚠️ №%s: не удалось написать клиенту (он заблокировал бота?)") % o["id"])
+
+
+# ── фото товаров и объявления о новинках ──
+def gh_conf():
+    tok = (CONFIG.get("github_token") or "").strip()
+    return tok, (CONFIG.get("github_repo") or "zomplyda-lab/juggshop").strip(), (CONFIG.get("github_branch") or "main").strip()
+
+
+def gh_upload(path, data, message):
+    """Кладёт файл в репозиторий витрины (GitHub Pages сам опубликует его через ~1 мин)."""
+    tok, repo, branch = gh_conf()
+    if not tok:
+        return False, "нет github_token в config.json"
+    body = json.dumps({"message": message, "branch": branch, "content": base64.b64encode(data).decode()}).encode()
+    req = urllib.request.Request("https://api.github.com/repos/%s/contents/%s" % (repo, path), data=body, method="PUT",
+                                 headers={"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json",
+                                          "User-Agent": "juggshop-bot", "Content-Type": "application/json"})
+    try:
+        with opener().open(req, timeout=60) as r:
+            r.read()
+        return True, ""
+    except urllib.error.HTTPError as e:
+        return False, "GitHub ответил %s" % e.code
+    except Exception as e:
+        return False, str(e)[:120]
+
+
+def tg_download(file_id):
+    f = safe("getFile", {"file_id": file_id})
+    if not f or not f.get("file_path"):
+        return None
+    with opener().open("https://api.telegram.org/file/bot%s/%s" % (TOKEN, f["file_path"]), timeout=60) as r:
+        return r.read()
+
+
+def product_label(pid):
+    p = PRODUCTS.get(pid)
+    return p["name"] if p else pid
+
+
+def ask_photo(uid, pid, announce):
+    user(uid)["await_photo"] = {"pid": pid, "ann": bool(announce)}
+    rows = [[btn("📣 Объявить без фото", "An:%s" % pid)]] if announce else [[btn("Отмена", "Ax:%s" % pid)]]
+    safe("sendMessage", {"chat_id": uid, "parse_mode": "HTML", "reply_markup": kb(rows),
+                         "text": "📷 Пришли фото для <b>%s</b> одним сообщением (как фото, не файлом).\n%s" % (
+                             esc(product_label(pid)),
+                             "После фото сразу разошлю объявление о новинке всем покупателям." if announce
+                             else "Оно заменит картинку товара в витрине.")})
+
+
+def handle_product_photo(uid, m):
+    u = user(uid)
+    job = u.pop("await_photo", None)
+    pid = job["pid"]
+    if pid not in PRODUCTS:
+        return send_keyboard(uid, "Товар не найден — возможно, его уже удалили.")
+    sizes = sorted(m["photo"], key=lambda x: x.get("width", 0))
+    best = sizes[-1]
+    web = [x for x in sizes if x.get("width", 0) <= 1100] or sizes[:1]
+    STATE["photo_fid"][pid] = best["file_id"]
+    note = ""
+    try:
+        data = tg_download(web[-1]["file_id"])
+    except Exception as e:
+        data, note = None, str(e)[:120]
+    if data:
+        name = "%s-%s.jpg" % (re.sub(r"[^a-zA-Z0-9_-]", "", pid) or "p", time.strftime("%y%m%d%H%M%S"))
+        try:
+            os.makedirs(IMAGES, exist_ok=True)
+            with open(os.path.join(IMAGES, name), "wb") as f:
+                f.write(data)
+        except Exception:
+            pass
+        ok, err = gh_upload("img/" + name, data, "Фото товара: %s" % product_label(pid))
+        if ok:
+            STATE["img"][pid] = "img/" + name
+            for x in EXTRA:
+                if x["id"] == pid:
+                    x["image"] = "img/" + name
+            save_json(EXTRA_PATH, EXTRA)
+            note = "✅ Фото поставлено в витрину — появится там через 1–2 минуты."
+        else:
+            note = ("⚠️ В витрину фото не попало: %s.\nЧтобы бот сам загружал фото на сайт, "
+                    "добавь в config.json строку \"github_token\" (инструкция у разработчика)." % err)
+    else:
+        note = "⚠️ Не получилось скачать фото из Telegram. %s" % note
+    persist()
+    send_keyboard(uid, "📷 <b>%s</b>\n%s" % (esc(product_label(pid)), note))
+    refresh_staff_keyboards(skip=uid)
+    if job.get("ann"):
+        announce_product(pid, skip=uid)
+
+
+def announce_text(pid):
+    p = PRODUCTS[pid]
+    names = [v["name"] for v in p.get("variants", [])]
+    vs = ", ".join(names[:8]) + (" и ещё %d" % (len(names) - 8) if len(names) > 8 else "")
+    cat = CATS.get(p.get("cat"), {}).get("title", "")
+    return ("🆕 <b>Новинка в %s</b>\n\n<b>%s</b>%s — %s\n%s\n\nУже в витрине — кнопка <b>🛍 Витрина</b> внизу 👇" % (
+        esc(SHOP_NAME), esc(p["name"]), (" · " + esc(cat)) if cat else "", rub(p.get("price", 0)),
+        ("Вкусы: " + esc(vs)) if names and names != ["Стандарт"] else ""))
+
+
+def announce_product(pid, skip=None):
+    """Рассылка о новинке всем, кто писал боту. Идёт в фоне, ~20 сообщений в секунду."""
+    if pid not in PRODUCTS:
+        return
+    if pid in STATE.setdefault("announced", []):
+        return
+    STATE["announced"].append(pid)
+    persist()
+    text, fid = announce_text(pid), STATE["photo_fid"].get(pid)
+    targets = [int(k) for k in list(STATE["users"].keys()) if str(k).lstrip("-").isdigit() and int(k) != skip]
+
+    def run():
+        ok = 0
+        for t in targets:
+            try:
+                mk = keyboard_for(t)
+            except Exception:
+                mk = None
+            if fid:
+                r = safe("sendPhoto", {"chat_id": t, "photo": fid, "caption": text, "parse_mode": "HTML", "reply_markup": mk})
+            else:
+                r = safe("sendMessage", {"chat_id": t, "text": text, "parse_mode": "HTML", "reply_markup": mk})
+            ok += 1 if r else 0
+            time.sleep(0.05)
+        for a in admins():
+            safe("sendMessage", {"chat_id": a, "parse_mode": "HTML",
+                                 "text": "📣 Объявление о «%s» получили <b>%d</b> из %d покупателей." % (esc(PRODUCTS.get(pid, {}).get("name", pid)), ok, len(targets))})
+    threading.Thread(target=run, daemon=True).start()
 
 
 def handle_courier_batch(uid, d):
@@ -1599,6 +1970,7 @@ def handle_courier_batch(uid, d):
         o = ORDERS["items"].get(str(oid))
         if o and courier_owns(uid, o) and assign(o, 0, by_admin=False):
             report.append("↩️ №%s вернул в общий список" % oid)
+    route_actions(uid, d, report, True)
     if d.get("sh") == 0 and c.get("on"):
         c["on"] = False
         report.append("🔴 Смена закончена.")
@@ -1632,6 +2004,8 @@ def handle_message(m):
             return handle_admin_batch(uid, d)
         if a == "cur":
             return handle_courier_batch(uid, d)
+        if a == "key":
+            return redeem_key(uid, str(d.get("k") or ""), m.get("from"))
         return handle_webapp_order(m, u, uid, d)
 
     if text.startswith("/start k") or text.startswith("/start K"):
@@ -1659,6 +2033,12 @@ def handle_message(m):
         welcome(uid)
         persist()
         return
+    if m.get("photo") and u.get("await_photo") and uid in admins():
+        return handle_product_photo(uid, m)
+    km = KEY_RE.match(text)
+    if km:
+        safe("deleteMessage", {"chat_id": uid, "message_id": m["message_id"]})
+        return redeem_key(uid, km.group(1), m.get("from"))
     if text.startswith("/id"):
         safe("sendMessage", {"chat_id": uid, "text": "Твой ID: <code>%s</code>" % uid, "parse_mode": "HTML"})
         return

@@ -519,7 +519,8 @@
   document.addEventListener("click", function (e) {
     var img = e.target.closest && e.target.closest(".hero__logo");
     if (!img) return;
-    var toNY = root.dataset.theme !== "ny" && window.JTheme && window.JTheme.set;
+    if (root.dataset.theme === "ghetto" && window.JGhetto) { window.JGhetto.shoot(e); return; }   // в «Гетто» логотип стреляет
+    var toNY = root.dataset.theme !== "ny" && root.dataset.theme !== "ghetto" && window.JTheme && window.JTheme.set;
     logoBurst(img, e, toNY);
     if (toNY && LB.busy) {                         // тап по логотипу включает новогоднюю тему
       window.JTheme.set("ny");

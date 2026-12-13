@@ -67,11 +67,11 @@
   function payTag(p, ch) { return p === "t" ? "💳 переводом" : "💵 наличными" + (ch ? ", сдача с " + rub(ch) : ""); }
 
   /* ══════════════════════ АДМИН ══════════════════════ */
-  var A = { tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
+  var A = { nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
 
   function adminChanges() {
     return Object.keys(A.st).length + Object.keys(A.os).length + Object.keys(A.oc).length + Object.keys(A.rc).length +
-      A.np.length + Object.keys(A.dp).length + A.nc.length;
+      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length;
   }
   function adminSync() {
     var n = adminChanges();
@@ -93,7 +93,13 @@
     var dp = Object.keys(A.dp);
     if (dp.length) o.dp = dp;
     if (A.nc.length) o.nc = A.nc;
-    send(o, "Изменения отправлены");
+    var ea = Object.keys(A.ea).map(function (k) { return A.ea[k]; });
+    if (ea.length) o.ea = ea;
+    if (A.nt.length) o.nt = A.nt;
+    if (A.gk) o.gk = A.gk;
+    if (A.nv.length) o.nv = A.nv;
+    if (A.ph) o.ph = A.ph;
+    send(o, A.nt.length ? "Клиент предупреждён" : "Изменения отправлены");
   }
   function courierNameA(uid) {
     var c = (D.cr || []).filter(function (x) { return x[0] === uid; })[0];
@@ -247,7 +253,25 @@
       var del = A.dp[p.id];
       return '<div class="qrow"' + (del ? ' style="opacity:.5"' : "") + "><span><b>" + esc(p.name) + "</b> · " + rub(p.price) + " · " + p.variants.length + " вкус.</span>" +
         '<button data-dp="' + esc(p.id) + '">' + (del ? "Вернуть" : "Удалить") + "</button></div>";
-    }).join("") : '<p class="muted small">Пока нет. Фото у таких товаров — логотип магазина, остаток правится во вкладке «Наличие».</p>');
+    }).join("") : '<p class="muted small">Пока нет.</p>');
+    // все товары: фото и новые вкусы
+    var q = A.pq.trim().toLowerCase();
+    var list = S.products.map(function (p, i) { return [p, i]; }).filter(function (x) { return !q || x[0].name.toLowerCase().indexOf(q) >= 0; });
+    html += '<h3 class="psec">Фото и вкусы</h3><p class="muted small">«📷 Фото» — панель закроется, бот попросит прислать фото в чат и сам поставит его в витрину. ' +
+      "«+ Вкус» — новый вкус к товару, уйдёт по кнопке «Сохранить».</p>" +
+      '<input class="pq" id="pq" type="search" placeholder="Найти товар" value="' + esc(A.pq) + '">' +
+      list.map(function (x) {
+        var p = x[0], i = x[1];
+        var adds = A.nv.filter(function (r) { return r[0] === i; });
+        var h = '<div class="prow"><img src="' + esc(p.image || "logo.jpg") + '" alt="" loading="lazy"><div class="prow__t"><b>' + esc(p.name) + "</b><small>" +
+          p.variants.length + " вкус." + (adds.length ? " · +" + adds.map(function (r) { return esc(r[1]); }).join(", ") : "") + "</small></div>" +
+          '<button data-ph="' + esc(p.id) + '">📷 Фото</button><button data-nvo="' + i + '">+ Вкус</button></div>';
+        if (A.nvOpen === i) {
+          h += '<form class="nvform" data-nvf="' + i + '" autocomplete="off"><input name="n" maxlength="40" placeholder="Новый вкус" required>' +
+            '<input name="q" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="шт"><button class="pbtn" type="submit">Добавить</button></form>';
+        }
+        return h;
+      }).join("");
     return html;
   }
   function addProductFromForm() {
@@ -296,12 +320,53 @@
     return html;
   }
 
+
+  /* ── вкладка «Маршрут» (route.js) ── */
+  function routePoints(rows, withCourier) {
+    return (rows || []).filter(function (r) { return r[1] !== "done" && r[1] !== "canceled"; }).map(function (r) {
+      return { oid: r[0], addr: r[5], phone: r[6], name: r[7], sum: r[3], n: r[4], items: r[9], pay: r[10],
+        geo: Array.isArray(r[13]) ? r[13] : null, user: r[14] || "", cname: withCourier && r[2] ? courierNameA(r[2]) : "" };
+    });
+  }
+  function mountRoute(role, rows) {
+    var el = $("rtRoot");
+    if (!el || !window.JRoute) return;
+    var isA = role === "a";
+    window.JRoute.mount(el, {
+      role: role, U: U, tg: inTg ? tg : null,
+      start: { addr: "2-я Тесьминская улица, 74", geo: [55.18694, 59.70722] }, // центр улицы; точный дом уточнится по карте
+      points: routePoints(rows, isA),
+      isCanceled: function (oid) { return isA ? A.os[oid] === "canceled" : !!K.rl[oid]; },
+      onCancel: function (oid) { if (isA) { A.os[oid] = "canceled"; adminSync(); } else { delete K.go[oid]; delete K.dn[oid]; K.rl[oid] = 1; kSync(); } },
+      onEditAddr: function (oid, addr, geo) { (isA ? A : K).ea[oid] = [oid, addr, geo || 0]; isA ? adminSync() : kSync(); },
+      notify: function (oid, mins) { if (isA) { A.nt = [[oid, mins]]; adminSave(); } else { K.nt = [[oid, mins]]; kSave(); } }
+    });
+  }
+
+  function adminKeys() {
+    var keys = D.gk || [], gs = D.gs || 30000;
+    var html = '<div class="gkbox"><div class="gkbox__art" aria-hidden="true">ЧБ</div><div><b>Тема «Гетто ЧБ»</b>' +
+      '<p class="muted small">Чёрно-белая уличная тема витрины. Открывается покупателю сама, когда его доставленные заказы наберут ' + rub(gs) +
+      ". Раньше — по ключу. Админам открыта всегда.</p></div></div>";
+    html += '<div class="pform"><label>Сколько ключей создать</label><div class="gkcount">' + [1, 3, 5, 10].map(function (n) {
+      return '<button data-gk="' + n + '" aria-pressed="' + (A.gk === n) + '">' + n + "</button>";
+    }).join("") + "</div>" +
+      (A.gk ? '<p class="small">Создастся ключей: <b>' + A.gk + '</b>. Нажми «Сохранить» — бот пришлёт их в чат.</p>' : '<p class="muted small">Ключ одноразовый: покупатель отправляет его боту или вводит в 👤 Профиле.</p>') + "</div>";
+    html += '<h3 class="psec">Выданные ключи</h3>' + (keys.length ? keys.map(function (k) {
+      return '<div class="gkrow"><code>' + esc(k[0]) + "</code>" + (k[1] ? '<span class="pill pill--done">' + esc(k[1]) + "</span>" : '<span class="pill pill--taken">свободен</span>') + "</div>";
+    }).join("") : '<p class="empty">Ключей пока нет.</p>');
+    return html;
+  }
+  function adminRoute() { return '<div id="rtRoot" class="rt"></div>'; }
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>Админка</h1><p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["stats", "Итоги"]], A.tab) +
-      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, stats: adminStats }[A.tab])() + "</div>";
+      tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
+      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
+    if (A.tab === "route") mountRoute("a", D.o);
+    var at = root.querySelector('.ptabs [aria-selected="true"]');
+    if (at && at.scrollIntoView) try { at.scrollIntoView({ block: "nearest", inline: "center" }); } catch (x) {}
     var q = $("stQ");
     if (q && A.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); A.focusQ = false; }
   }
@@ -313,6 +378,15 @@
     root.addEventListener("submit", function (e) {
       e.preventDefault();
       if (e.target.id === "npForm") addProductFromForm();
+      if (e.target.dataset && e.target.dataset.nvf != null) {
+        var pi = +e.target.dataset.nvf, nm = e.target.n.value.trim().slice(0, 40), qn = Math.max(0, parseInt(e.target.q.value, 10) || 0);
+        if (!nm) { U.haptic("notify", "error"); return; }
+        var exists = S.products[pi].variants.some(function (v) { return v.name.toLowerCase() === nm.toLowerCase(); }) ||
+          A.nv.some(function (r) { return r[0] === pi && r[1].toLowerCase() === nm.toLowerCase(); });
+        if (exists) { window.JToast("Такой вкус уже есть"); return; }
+        A.nv.push([pi, nm, qn]); A.nvOpen = null; U.haptic("notify", "success"); adminRender();
+        window.JToast("Вкус добавлен в список — нажми «Сохранить»");
+      }
       if (e.target.id === "ncForm") {
         var n = $("ncName").value.trim();
         if (!n) { U.haptic("notify", "error"); $("ncName").focus(); return; }
@@ -321,6 +395,12 @@
     });
     root.addEventListener("click", function (e) {
       if (openLink(e)) return;
+      var phb = e.target.closest("[data-ph]");
+      if (phb) { A.ph = phb.dataset.ph; adminSave(); return; }
+      var nvo = e.target.closest("[data-nvo]");
+      if (nvo) { var ii = +nvo.dataset.nvo; A.nvOpen = A.nvOpen === ii ? null : ii; adminRender(); var f = root.querySelector('[data-nvf="' + ii + '"] input'); if (f) f.focus(); return; }
+      var gkb = e.target.closest("[data-gk]");
+      if (gkb) { var n = +gkb.dataset.gk; A.gk = A.gk === n ? 0 : n; U.haptic("select"); adminRender(); return; }
       var npx = e.target.closest("[data-npx]");
       if (npx) { A.np.splice(+npx.dataset.npx, 1); adminRender(); return; }
       var ncx = e.target.closest("[data-ncx]");
@@ -366,13 +446,17 @@
     });
     root.addEventListener("input", function (e) {
       if (e.target.id === "stQ") { A.q = e.target.value; A.focusQ = true; adminRender(); }
+      if (e.target.id === "pq") {
+        A.pq = e.target.value; adminRender();
+        var pq = $("pq"); if (pq) { pq.focus(); pq.setSelectionRange(pq.value.length, pq.value.length); }
+      }
     });
   }
 
   /* ══════════════════════ КУРЬЕР ══════════════════════ */
-  var K = { per: "d", sh: null, tk: {}, go: {}, dn: {}, rl: {} };
+  var K = { view: "list", per: "d", sh: null, tk: {}, go: {}, dn: {}, rl: {}, ea: {}, nt: [] };
 
-  function kChanges() { return (K.sh !== null ? 1 : 0) + Object.keys(K.tk).length + Object.keys(K.go).length + Object.keys(K.dn).length + Object.keys(K.rl).length; }
+  function kChanges() { return (K.sh !== null ? 1 : 0) + Object.keys(K.tk).length + Object.keys(K.go).length + Object.keys(K.dn).length + Object.keys(K.rl).length + Object.keys(K.ea).length; }
   function kSync() {
     var n = kChanges();
     setCta(n ? "Отправить · " + n : "", kSave);
@@ -381,7 +465,10 @@
     var o = { a: "cur" };
     if (K.sh !== null) o.sh = K.sh;
     ["tk", "go", "dn", "rl"].forEach(function (k) { var ids = Object.keys(K[k]).map(Number); if (ids.length) o[k] = ids; });
-    send(o, "Отправлено");
+    var ea = Object.keys(K.ea).map(function (k) { return K.ea[k]; });
+    if (ea.length) o.ea = ea;
+    if (K.nt.length) o.nt = K.nt;
+    send(o, K.nt.length ? "Клиент предупреждён" : "Отправлено");
   }
   function kRender() {
     var rate = D.rate || [100, 600], me = D.me || {}, e = D.e || {};
@@ -390,6 +477,14 @@
     var earnedSum = row[0] * rate[1] + row[1] * rate[0];
     var P = [["d", "Сегодня"], ["w", "Неделя"], ["m", "Месяц"], ["a", "Всё время"]];
     var html = '<div class="phead"><div><h1>Кабинет курьера</h1><p class="muted small">' + esc(me.n || "") + " · данные на " + stamp() + "</p></div></div>";
+    var myN = (D.my || []).filter(function (r) { return r[1] !== "done" && r[1] !== "canceled"; }).length;
+    html += tabs([["list", "Заказы и заработок"], ["route", "Маршрут" + (myN ? " · " + myN : "")]], K.view);
+    if (K.view === "route") {
+      root.innerHTML = html + '<div id="rtRoot" class="rt"></div>';
+      kSync();
+      mountRoute("k", D.my);
+      return;
+    }
     html += '<button class="shift' + (onShift ? " is-on" : "") + '" id="shiftBtn"><span class="dot' + (onShift ? " dot--on" : "") + '"></span><span><b>' +
       (onShift ? "Ты на смене" : "Ты не на смене") + "</b><small>" + (onShift ? "Нажми, чтобы закончить смену" : "Нажми, чтобы начать смену (+" + rub(rate[1]) + " за выход)") +
       "</small></span>" + (K.sh !== null ? '<em>будет отправлено</em>' : "") + "</button>";
@@ -440,6 +535,8 @@
   function kBind() {
     root.addEventListener("click", function (e) {
       if (openLink(e)) return;
+      var tv = e.target.closest("[data-tab]");
+      if (tv) { K.view = tv.dataset.tab; U.haptic("select"); kRender(); window.scrollTo(0, 0); return; }
       var p = e.target.closest("[data-per]");
       if (p) { K.per = p.dataset.per; U.haptic("select"); kRender(); return; }
       if (e.target.closest("#shiftBtn")) {

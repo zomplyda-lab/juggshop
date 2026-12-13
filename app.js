@@ -54,12 +54,27 @@
   var THEMES = {
     dark: { title: "Чёрная", bg: "#000000", btn: "#e4e4ea", btnText: "#0b0b0c" },
     light: { title: "Светлая", bg: "#f2f2f4", btn: "#17171a", btnText: "#ffffff" },
-    ny: { title: "Новогодняя", bg: "#070b1f", btn: "#e8233f", btnText: "#ffffff" }
+    ny: { title: "Новогодняя", bg: "#070b1f", btn: "#e8233f", btnText: "#ffffff" },
+    ghetto: { title: "Гетто ЧБ", bg: "#050505", btn: "#f4f4f4", btnText: "#000000", locked: true }
   };
+  /* «Гетто ЧБ» открывается за покупки или по ключу; флаг приходит от бота и запоминается в телефоне */
+  var ghOpen = false;
+  try { ghOpen = localStorage.getItem("jugg_gh") === "1"; } catch (e) {}
+  var wantTheme = document.documentElement.dataset.theme || "dark";
+  function isLocked(k) { return THEMES[k] && THEMES[k].locked && !ghOpen; }
+  function unlockGhetto() {
+    if (ghOpen) return;
+    ghOpen = true;
+    storeSet("jugg_gh", "1");
+    if (wantTheme === "ghetto") applyTheme("ghetto", false);
+    else applyTheme(theme, false);
+  }
   var theme = THEMES[document.documentElement.dataset.theme] ? document.documentElement.dataset.theme : "dark";
   var GARLAND = ["#ff5263", "#f0cf7a", "#4fd18b", "#5aa9ff", "#ff9a3c"];
   function applyTheme(t, save) {
     if (!THEMES[t]) t = "dark";
+    if (save) wantTheme = t;
+    if (isLocked(t)) t = "dark";
     theme = t;
     if (t === "dark") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
     var th = THEMES[t];
@@ -77,7 +92,9 @@
     }
     var m = $("thMenu");
     if (m) m.innerHTML = Object.keys(THEMES).map(function (k) {
-      return '<button role="radio" data-th="' + k + '" aria-checked="' + (k === t) + '"><i class="t-' + k + '"></i>' + THEMES[k].title + "</button>";
+      var lk = isLocked(k);
+      return '<button role="radio" data-th="' + k + '" aria-checked="' + (k === t) + '"' + (lk ? ' class="is-locked"' : "") + '><i class="t-' + k + '"></i>' +
+        THEMES[k].title + (lk ? '<span class="th-lock">🔒</span>' : "") + "</button>";
     }).join("");
     if (save) storeSet("jugg_theme", t);
     if (S.booted) syncChrome();
@@ -85,7 +102,8 @@
   window.JTheme = { btn: function () { return THEMES[theme]; }, get: function () { return theme; },
     set: function (t) { applyTheme(t, true); } };
   applyTheme(theme, false);
-  storeGet("jugg_theme", function (v) { if (v && THEMES[v] && v !== theme) applyTheme(v, false); });
+  storeGet("jugg_gh", function (v) { if (v === "1") unlockGhetto(); });
+  storeGet("jugg_theme", function (v) { if (v && THEMES[v]) { wantTheme = v; if (v !== theme) applyTheme(v, false); } });
 
   /* ───── цены и наличие ───── */
   function rub(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " ₽"; }
@@ -235,6 +253,47 @@
       return '<div class="trow' + (i < 3 ? " trow--" + (i + 1) : "") + '"><span class="trow__n">' + (i < 3 ? medals[i] : i + 1) + '</span><span class="trow__name">' +
         esc(r[0]) + '</span><span class="trow__sum chrome">' + rub(r[1]) + "</span></div>";
     }).join("") : '<p class="empty">Пока никого — твой заказ может стать первым.</p>';
+  }
+
+  /* ───── профиль покупателя ───── */
+  var PF_ST = { "new": "Принят", "accepted": "Принят", "ready": "Собран", "taken": "Курьер взял", "delivering": "В пути",
+    "done": "Доставлен", "canceled": "Отменён" };
+  function plural3(n, a, b, c) { var m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : (m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c); }
+  function renderProfile() {
+    var me = S.D && S.D.me, el = $("pfBody");
+    var tu = inTg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+    var name = (me && me.n) || (tu && (tu.first_name || tu.username)) || "Покупатель";
+    if (!me) {
+      el.innerHTML = '<div class="pf__hero"><div class="pf__ava">' + esc(name.charAt(0).toUpperCase()) + '</div><div><b>' + esc(name) +
+        '</b><small class="muted">Нет данных профиля</small></div></div><p class="empty">Открой витрину кнопкой «🛍 Витрина» внизу чата с ботом — тогда здесь появятся твои заказы.</p>';
+      return;
+    }
+    var html = '<div class="pf__hero"><div class="pf__ava">' + esc(name.charAt(0).toUpperCase()) + '</div><div><b>' + esc(name) + "</b><small class=\"muted\">" +
+      (me.since ? "С нами с " + esc(me.since) : "Ещё без заказов") + "</small></div>" +
+      (me.p ? '<button class="pf__place" data-pftop="1">🏆 ' + me.p + " место</button>" : "") + "</div>";
+    html += '<div class="pf__stats"><div class="pf__big"><span class="muted">Заказал на</span><b class="chrome">' + rub(me.t) + "</b></div>" +
+      "<div><b>" + me.q + "</b><span>" + plural3(me.q, "штука", "штуки", "штук") + "</span></div>" +
+      "<div><b>" + me.c + "</b><span>" + plural3(me.c, "заказ", "заказа", "заказов") + "</span></div>" +
+      "<div><b>" + (me.c ? rub(Math.round(me.t / me.c)) : "—") + "</b><span>средний чек</span></div></div>";
+    if (me.a) html += '<p class="pf__act">🛵 Сейчас в работе: <b>' + me.a + " " + plural3(me.a, "заказ", "заказа", "заказов") + "</b></p>";
+    var gs = me.gs || 30000;
+    if (me.g || ghOpen) {
+      html += '<div class="pf__gh is-open"><div class="pf__gh-t"><b>Тема «Гетто ЧБ»</b><span>Открыта — она твоя</span></div>' +
+        (theme === "ghetto" ? '<span class="pf__gh-on">Включена</span>' : '<button class="pf__gh-btn" data-ghon="1">Включить</button>') + "</div>";
+    } else {
+      var pct = Math.min(100, Math.round((me.t || 0) / gs * 100));
+      html += '<div class="pf__gh"><div class="pf__gh-t"><b>🔒 Тема «Гетто ЧБ»</b><span>Чёрно-белая, уличная. Откроется, когда наберёшь покупок на ' + rub(gs) + "</span></div>" +
+        '<div class="pf__bar"><i style="width:' + pct + '%"></i></div><div class="pf__bar-l"><span>' + rub(me.t || 0) + "</span><span>осталось " + rub(Math.max(0, gs - (me.t || 0))) + "</span></div>" +
+        '<form class="pf__key" id="pfKey" autocomplete="off"><input id="pfKeyIn" placeholder="Есть ключ? GH-XXXX-XXXX" maxlength="12" autocapitalize="characters" spellcheck="false">' +
+        '<button type="submit">Активировать</button></form></div>';
+    }
+    html += '<h3 class="pf__h">История заказов</h3>' + ((me.h || []).length ? me.h.map(function (r) {
+      return '<div class="pf__ord' + (r[4] === "canceled" ? " is-off" : "") + '"><div class="pf__ord-top"><b>№' + r[0] + '</b><span class="muted">' + esc(r[1]) +
+        '</span><span class="pf__st pf__st--' + esc(r[4]) + '">' + (PF_ST[r[4]] || r[4]) + "</span></div>" +
+        '<div class="pf__ord-items">' + esc(r[5]) + '</div><div class="pf__ord-sum"><span class="muted">' + r[2] + " шт</span><b>" + rub(r[3]) + "</b></div></div>";
+    }).join("") : '<p class="empty">Заказов пока нет — самое время выбрать что-нибудь 🙂</p>');
+    html += '<p class="muted small pf__note">В сумму и штуки входят только доставленные заказы.</p>';
+    el.innerHTML = html;
   }
 
   /* ───── карточка товара ───── */
@@ -609,7 +668,7 @@
   }
 
   /* ───── навигация ───── */
-  var PAGES = ["cart", "checkout", "done", "top"];
+  var PAGES = ["cart", "checkout", "done", "top", "profile"];
   function show(view) {
     PAGES.forEach(function (id) {
       var open = id === view;
@@ -619,6 +678,7 @@
     if (view === "cart") renderCart();
     if (view === "checkout") renderCheckout(); else Gyro.stop();
     if (view === "top") renderTop();
+    if (view === "profile") renderProfile();
     if (view === "shop") { renderChips(); renderGrid(); renderTopTeaser(); }
     S.view = view;
     syncChrome();
@@ -681,6 +741,21 @@
       if (c) openProduct(c.dataset.pid);
     });
     $("topTeaser").addEventListener("click", function () { haptic("impact", "light"); show("top"); });
+    $("pfBtn").addEventListener("click", function () { haptic("impact", "light"); show("profile"); });
+    $("pfBody").addEventListener("click", function (e) {
+      if (e.target.closest("[data-pftop]")) { haptic("select"); show("top"); return; }
+      if (e.target.closest("[data-ghon]")) { applyTheme("ghetto", true); haptic("impact", "medium"); toast("Тема: Гетто ЧБ"); renderProfile(); }
+    });
+    $("pfBody").addEventListener("submit", function (e) {
+      if (e.target.id !== "pfKey") return;
+      e.preventDefault();
+      var k = $("pfKeyIn").value.trim().toUpperCase();
+      if (!/^GH-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(k)) { haptic("notify", "error"); toast("Ключ выглядит так: GH-XXXX-XXXX"); return; }
+      if (!inTg) { toast("Открой витрину в Telegram, чтобы активировать ключ"); return; }
+      if (tg.initDataUnsafe && tg.initDataUnsafe.query_id) { toast("Отправь ключ боту сообщением — так быстрее"); return; }
+      haptic("notify", "success");
+      try { tg.sendData(JSON.stringify({ a: "key", k: k })); } catch (x) { toast("Не удалось отправить — отправь ключ боту сообщением"); }
+    });
     $("sheet").addEventListener("click", function (e) { if (e.target.closest("[data-close]")) closeProduct(); });
     $("pVars").addEventListener("click", function (e) {
       var b = e.target.closest(".var");
@@ -726,6 +801,13 @@
     $("thMenu").addEventListener("click", function (e) {
       var b = e.target.closest("[data-th]");
       if (!b) return;
+      if (isLocked(b.dataset.th)) {
+        $("thMenu").hidden = true;
+        haptic("notify", "warning");
+        toast("🔒 Откроется за " + rub((S.D && S.D.me && S.D.me.gs) || 30000) + " покупок или по ключу");
+        if (S.booted && MODE === "c") show("profile");
+        return;
+      }
       applyTheme(b.dataset.th, true);
       $("thMenu").hidden = true;
       haptic("impact", "light");
@@ -769,6 +851,12 @@
         specs: r[5] ? String(r[5]).split("\n").filter(Boolean) : [], variants_title: "Вкусы", custom: true,
         variants: (r[4] || []).map(function (n) { return { name: n, stock: 0 }; }) });
     });
+    // новые вкусы к товарам из каталога и фото, загруженные админом
+    ((data && data.xv) || []).forEach(function (r) {
+      var p = catalog.products[r[0]];
+      if (p && !p.custom) (r[1] || []).forEach(function (n) { p.variants.push({ name: n, stock: 0 }); });
+    });
+    ((data && data.im) || []).forEach(function (r) { var p = catalog.products[r[0]]; if (p && r[1]) p.image = r[1]; });
   }
 
   function boot(catalog, zones, data) {
@@ -778,6 +866,7 @@
     S.products.forEach(function (p, i) { S.byId[p.id] = p; S.idx[p.id] = i; });
     if (window.JMap) JMap.setZones((zones && zones.zones) || []);
     S.D = data;
+    if (data && (data.g || (data.me && data.me.g))) unlockGhetto();
     S.stockOk = !!(data && data.s && data.cv === catalogVersion());
     S.catalogVersion = catalogVersion();
     if ((MODE === "a" || MODE === "k") && window.JPanels) {
