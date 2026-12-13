@@ -56,6 +56,7 @@ SHOP = CONFIG.get("shop", {})
 SHOP_NAME = SHOP.get("name", "JUUG SHOP")
 PER_ITEM = int(CONFIG.get("courier_per_item", 100))     # курьеру с каждой проданной штуки
 SHIFT_FEE = int(CONFIG.get("courier_shift_fee", 600))   # курьеру за выход (смену)
+RESULTS_HOUR = int(CONFIG.get("top_results_hour", 12))    # во сколько (по часам сервера) 1-го числа разослать итоги месяца
 GHETTO_SUM = int(CONFIG.get("ghetto_theme_sum", 30000))   # тема «Гетто ЧБ» открывается за столько ₽ доставленных покупок
 
 STATE_PATH = os.path.join(DATA, "state.json")
@@ -765,16 +766,113 @@ def earned(row):
     return row[0] * SHIFT_FEE + row[1] * PER_ITEM
 
 
-def top_buyers(limit=10):
+MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"]
+MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+
+
+def month_key(dt=None):
+    return (dt or datetime.now()).strftime("%Y-%m")
+
+
+def month_bounds(key):
+    y, m = map(int, key.split("-"))
+    a = datetime(y, m, 1)
+    b = datetime(y + (m == 12), m % 12 + 1, 1)
+    return a.timestamp(), b.timestamp()
+
+
+def month_ranking(key=None):
+    """Топ месяца: [(uid, имя, сумма, username)] по доставленным заказам, закрытым в этом месяце."""
+    t0, t1 = month_bounds(key or month_key())
     agg = {}
-    for o in ORDERS["items"].values():
+    for o in sorted(ORDERS["items"].values(), key=lambda o: o["id"]):
         if o["status"] != "done":
             continue
-        a = agg.setdefault(o["uid"], [o.get("name") or "Покупатель", 0])
+        ts = float(o.get("done_ts") or order_ts(o))
+        if not (t0 <= ts < t1):
+            continue
+        a = agg.setdefault(str(o["uid"]), ["Покупатель", 0, ""])
         a[0] = o.get("name") or a[0]
+        a[2] = o.get("username") or a[2]
         a[1] += int(o["total"])
-    rows = sorted(agg.values(), key=lambda r: -r[1])[:limit]
-    return [[n, s] for n, s in rows]
+    return sorted(((u, v[0], v[1], v[2]) for u, v in agg.items()), key=lambda r: -r[2])
+
+
+def top_buyers(limit=10, key=None):
+    return [[n[:24], s] for _, n, s, _ in month_ranking(key)[:limit]]
+
+
+def prizes():
+    p = STATE.get("prizes")
+    if not isinstance(p, list) or len(p) != 3:
+        p = STATE["prizes"] = ["", "", ""]
+    return p
+
+
+MEDALS = ["🥇", "🥈", "🥉"]
+
+
+def results_text(key, rows, uid=None):
+    y, m = map(int, key.split("-"))
+    pz = prizes()
+    out = ["🏆 <b>Итоги %s в %s</b>" % (MONTHS_GEN[m - 1], esc(SHOP_NAME)), ""]
+    for i, (u, n, s, _) in enumerate(rows[:10]):
+        line = "%s %s — <b>%s</b>" % (MEDALS[i] if i < 3 else "%d." % (i + 1), esc(n), rub(s))
+        if i < 3 and pz[i]:
+            line += "\n      🎁 " + esc(pz[i])
+        out.append(line)
+    if uid is not None:
+        me = [i for i, r in enumerate(rows) if r[0] == str(uid)]
+        out.append("")
+        if me and me[0] < 3:
+            out.append("🔥 <b>Ты на %d месте!</b>%s" % (me[0] + 1, (" Твой приз — %s. Скоро напишем, как его забрать." % esc(pz[me[0]])) if pz[me[0]] else ""))
+        elif me:
+            out.append("Ты на <b>%d месте</b> с суммой %s. В этом месяце можно забраться выше 💪" % (me[0] + 1, rub(rows[me[0]][2])))
+        else:
+            out.append("Новый месяц — новый топ. Считаются доставленные заказы, топ смотри в витрине 🏆")
+    return "\n".join(out)
+
+
+def send_month_results(key):
+    rows = month_ranking(key)
+    if not rows:
+        for a in admins():
+            safe("sendMessage", {"chat_id": a, "text": "🏆 Итоги месяца: доставленных заказов не было, рассылку не делал."})
+        return
+    targets = [int(k) for k in list(STATE["users"].keys()) if str(k).lstrip("-").isdigit()]
+
+    def run():
+        ok = 0
+        for t in targets:
+            r = safe("sendMessage", {"chat_id": t, "text": results_text(key, rows, t), "parse_mode": "HTML"})
+            ok += 1 if r else 0
+            time.sleep(0.05)
+        pz = prizes()
+        win = ["🏆 <b>Итоги разосланы</b> — получили %d из %d.\n\nКому вручить призы:" % (ok, len(targets))]
+        for i, (u, n, s, un) in enumerate(rows[:3]):
+            win.append("%s %s — %s%s · id %s%s" % (MEDALS[i], esc(n), rub(s), (" · @" + esc(un)) if un else "",
+                                                  u, ("\n      🎁 " + esc(pz[i])) if pz[i] else ""))
+        win.append("\nПризы на новый месяц меняются в админке → «🏆 Топ».")
+        for a in admins():
+            safe("sendMessage", {"chat_id": a, "text": "\n".join(win), "parse_mode": "HTML"})
+    threading.Thread(target=run, daemon=True).start()
+
+
+def check_month_results():
+    """1-го числа после RESULTS_HOUR рассылает всем итоги прошлого месяца — один раз."""
+    now = datetime.now()
+    cur = month_key(now)
+    last = STATE.get("top_month")
+    if not last:
+        STATE["top_month"] = cur
+        persist()
+        return
+    if last == cur or (now.day == 1 and now.hour < RESULTS_HOUR):
+        return
+    STATE["top_month"] = cur
+    persist()
+    log("Рассылаю итоги месяца %s" % last)
+    send_month_results(last)
 
 
 # ───────────────────────── данные для Mini App ─────────────────────────
@@ -867,21 +965,17 @@ def customer_profile(uid, keep=8):
     done = [o for o in mine if o["status"] == "done"]
     act = [o for o in mine if o["status"] in ACTIVE]
     name = mine[-1].get("name") if mine else ""
-    place = 0
     total = sum(int(o["total"]) for o in done)
-    if total:
-        sums = {}
-        for o in ORDERS["items"].values():
-            if o["status"] == "done":
-                sums[str(o.get("uid"))] = sums.get(str(o.get("uid")), 0) + int(o["total"])
-        place = 1 + sum(1 for v in sums.values() if v > total)
+    rank = [r[0] for r in month_ranking()]
+    place = rank.index(str(uid)) + 1 if str(uid) in rank else 0
     return {"n": (name or "")[:20], "c": len(done), "q": sum(items_count(o) for o in done), "t": total,
             "a": len(act), "p": place, "g": 1 if ghetto_open(uid) else 0, "gs": GHETTO_SUM, "since": mine[0]["date"][:5] if mine else "",
             "h": [[o["id"], o["date"], items_count(o), int(o["total"]), o["status"], items_short(o, 60)] for o in mine[-keep:][::-1]]}
 
 
 def build_payload(role, uid, trim=0):
-    d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10)}
+    d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10),
+         "tp": prizes(), "tm": datetime.now().month}
     if EXTRA:
         d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or []),
                    STATE["img"].get(x["id"]) or ""] for x in EXTRA]
@@ -1222,12 +1316,20 @@ def screen_info(u):
 
 def screen_top(u):
     rows = top_buyers(10)
-    medals = ["🥇", "🥈", "🥉"]
-    cap = ["<b>🏆 Топ покупателей</b>", ""]
+    pz = prizes()
+    cap = ["<b>🏆 Топ месяца · %s</b>" % MONTHS[datetime.now().month - 1], ""]
+    for i in range(max(len(rows), 3 if any(pz) else 0)):
+        if i < len(rows):
+            n, s = rows[i]
+            line = "%s %s — <b>%s</b>" % (MEDALS[i] if i < 3 else "%d." % (i + 1), esc(n), rub(s))
+        else:
+            line = "%s <i>место свободно</i>" % MEDALS[i]
+        if i < 3 and pz[i]:
+            line = "🎁 <i>%s</i>\n%s" % (esc(pz[i]), line)
+        cap.append(line)
     if not rows:
-        cap.append("Пока пусто — стань первым!")
-    for i, (n, s) in enumerate(rows):
-        cap.append("%s %s — <b>%s</b>" % (medals[i] if i < 3 else "%d." % (i + 1), esc(n), rub(s)))
+        cap.append("\nПока пусто — стань первым!")
+    cap.append("\nСчитаются доставленные заказы. Итоги — 1-го числа, бот пришлёт всем.")
     return "logo.jpg", "\n".join(cap), kb([[btn("← Меню", "home")]])
 
 
@@ -1656,6 +1758,9 @@ def handle_admin_batch(uid, d):
                 report.append("🛵 №%s → %s" % (o["id"], courier_name(o["courier"]) if o.get("courier") else "без курьера"))
         except (Exception,):
             continue
+    if isinstance(d.get("pz"), list) and len(d["pz"]) == 3:
+        STATE["prizes"] = [str(x or "").strip()[:60] for x in d["pz"]]
+        report.append("🏆 Призы месяца: " + " / ".join(x or "—" for x in STATE["prizes"]))
     for row in d.get("os") or []:
         try:
             o = ORDERS["items"].get(str(int(row[0])))
@@ -1945,6 +2050,31 @@ def announce_product(pid, skip=None):
     threading.Thread(target=run, daemon=True).start()
 
 
+CUSTOMER_CANCELABLE = ("new", "accepted", "ready", "taken")
+
+
+def customer_cancel(uid, oid):
+    o = ORDERS["items"].get(str(oid))
+    if not o or str(o.get("uid")) != str(uid):
+        return send_keyboard(uid, "Не нашёл такой заказ.")
+    if o["status"] == "delivering":
+        return send_keyboard(uid, "🚗 Курьер уже едет к тебе с заказом №%s — отменить его в витрине нельзя. Напиши @%s." % (
+            o["id"], SHOP.get("pickup_contact", "Juug_shopp")))
+    if o["status"] not in CUSTOMER_CANCELABLE:
+        return send_keyboard(uid, "Заказ №%s уже закрыт: %s." % (o["id"], STATUS.get(o["status"], o["status"])))
+    cur = o.get("courier")
+    set_status(o, "canceled", quiet=True)
+    persist()
+    note = "❌ Покупатель <b>%s</b> отменил заказ №%s (%s)." % (esc(o.get("name") or ""), o["id"], rub(int(o["total"])))
+    if cur:
+        safe("sendMessage", {"chat_id": int(cur), "text": note + "\nВезти не нужно.", "parse_mode": "HTML"})
+    for a in admins():
+        if str(a) != str(cur):
+            safe("sendMessage", {"chat_id": a, "text": note, "parse_mode": "HTML"})
+    refresh_staff_keyboards()
+    send_keyboard(uid, "Заказ №%s отменён. Если передумаешь — просто оформи новый 🙂" % o["id"])
+
+
 def handle_courier_batch(uid, d):
     if not is_courier(uid):
         return send_keyboard(uid, "Ты не курьер. Напиши /courier пароль")
@@ -1970,6 +2100,15 @@ def handle_courier_batch(uid, d):
         o = ORDERS["items"].get(str(oid))
         if o and courier_owns(uid, o) and assign(o, 0, by_admin=False):
             report.append("↩️ №%s вернул в общий список" % oid)
+    for oid in d.get("cx") or []:
+        o = ORDERS["items"].get(str(oid))
+        if o and courier_owns(uid, o) and set_status(o, "canceled"):
+            report.append("❌ №%s отменён, товар вернулся в наличие" % oid)
+            for a in admins():
+                if str(a) != str(uid):
+                    safe("sendMessage", {"chat_id": a, "parse_mode": "HTML",
+                                         "text": "❌ Курьер <b>%s</b> отменил заказ №%s (%s, %s)." % (
+                                             esc(courier_name(uid)), o["id"], esc(o.get("name") or ""), rub(int(o["total"])))})
     route_actions(uid, d, report, True)
     if d.get("sh") == 0 and c.get("on"):
         c["on"] = False
@@ -2006,6 +2145,8 @@ def handle_message(m):
             return handle_courier_batch(uid, d)
         if a == "key":
             return redeem_key(uid, str(d.get("k") or ""), m.get("from"))
+        if a == "cx":
+            return customer_cancel(uid, d.get("o"))
         return handle_webapp_order(m, u, uid, d)
 
     if text.startswith("/start k") or text.startswith("/start K"):
@@ -2136,6 +2277,10 @@ def main():
             log("Сеть: %s" % e)
             time.sleep(3)
             continue
+        try:
+            check_month_results()
+        except Exception:
+            traceback.print_exc()
         for upd in updates:
             offset = upd["update_id"] + 1
             STATE["offset"] = offset

@@ -67,12 +67,14 @@
   function payTag(p, ch) { return p === "t" ? "💳 переводом" : "💵 наличными" + (ch ? ", сдача с " + rub(ch) : ""); }
 
   /* ══════════════════════ АДМИН ══════════════════════ */
-  var A = { nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
+  var A = { pz: null, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
 
   function adminChanges() {
     return Object.keys(A.st).length + Object.keys(A.os).length + Object.keys(A.oc).length + Object.keys(A.rc).length +
-      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length;
+      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0);
   }
+  function pzOrig() { var p = D.tp || []; return [p[0] || "", p[1] || "", p[2] || ""]; }
+  function pzChanged() { if (!A.pz) return false; var o = pzOrig(); return A.pz.some(function (x, i) { return x.trim() !== o[i]; }); }
   function adminSync() {
     var n = adminChanges();
     var m10 = n % 10, m100 = n % 100;
@@ -97,6 +99,7 @@
     if (ea.length) o.ea = ea;
     if (A.nt.length) o.nt = A.nt;
     if (A.gk) o.gk = A.gk;
+    if (pzChanged()) o.pz = A.pz.map(function (x) { return x.trim(); });
     if (A.nv.length) o.nv = A.nv;
     if (A.ph) o.ph = A.ph;
     send(o, A.nt.length ? "Клиент предупреждён" : "Изменения отправлены");
@@ -127,7 +130,9 @@
         '<div class="ocard__items">' + esc(r[9]) + "</div>" +
         '<div class="ocard__sum"><b class="chrome">' + rub(r[3]) + '</b><span class="muted">' + r[4] + " шт · " + payTag(r[10], r[11]) + "</span></div>" +
         '<div class="ocard__ctl"><label><span>Статус</span><select data-os="' + id + '">' + stOpts + '</select></label>' +
-        '<label><span>Курьер</span><select data-oc="' + id + '">' + cOpts + "</select></label></div></article>";
+        '<label><span>Курьер</span><select data-oc="' + id + '">' + cOpts + "</select></label></div>" +
+        '<div class="ocard__btns"><button data-ocx="' + id + '" aria-pressed="' + (st === "canceled") + '">' +
+        (st === "canceled" ? "✓ Будет отменён" : "❌ Отменить заказ") + "</button></div></article>";
     }).join("");
   }
 
@@ -357,12 +362,27 @@
     }).join("") : '<p class="empty">Ключей пока нет.</p>');
     return html;
   }
+  var MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+  function adminTop() {
+    var pz = A.pz || pzOrig(), top = D.top || [], medals = ["🥇", "🥈", "🥉"];
+    var m = (D.tm || new Date().getMonth() + 1) - 1;
+    var html = '<p class="muted small">Призы видят все покупатели — над ником в «Топе месяца». 1-го числа бот разошлёт всем итоги: кто какое место занял ' +
+      "и какие призы. Тебе придёт список победителей с контактами.</p>";
+    html += '<div class="pform">' + [0, 1, 2].map(function (i) {
+      return "<label>" + medals[i] + " Приз за " + (i + 1) + ' место<input data-pz="' + i + '" maxlength="60" value="' + esc(pz[i]) +
+        '" placeholder="' + ["Например, жижа на выбор", "Например, скидка 500 ₽", "Например, одноразка"][i] + '"></label>';
+    }).join("") + '<p class="muted small">Оставь поле пустым, если приза за это место нет.</p></div>';
+    html += '<h3 class="psec">Сейчас в топе · ' + MONTHS[m] + "</h3>" + (top.length ? top.map(function (r, i) {
+      return '<div class="hrow"><span>' + (i < 3 ? medals[i] : i + 1 + ".") + " " + esc(r[0]) + "</span><span></span><b class=\"chrome\">" + rub(r[1]) + "</b></div>";
+    }).join("") : '<p class="empty">В этом месяце доставленных заказов ещё нет.</p>');
+    return html;
+  }
   function adminRoute() { return '<div id="rtRoot" class="rt"></div>'; }
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>Админка</h1><p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
-      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
+      tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
+      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
     var at = root.querySelector('.ptabs [aria-selected="true"]');
@@ -399,6 +419,13 @@
       if (phb) { A.ph = phb.dataset.ph; adminSave(); return; }
       var nvo = e.target.closest("[data-nvo]");
       if (nvo) { var ii = +nvo.dataset.nvo; A.nvOpen = A.nvOpen === ii ? null : ii; adminRender(); var f = root.querySelector('[data-nvf="' + ii + '"] input'); if (f) f.focus(); return; }
+      var ocx = e.target.closest("[data-ocx]");
+      if (ocx) {
+        var oid = ocx.dataset.ocx, r0 = (D.o || []).filter(function (x) { return x[0] === +oid; })[0];
+        if (A.os[oid] === "canceled") delete A.os[oid]; else A.os[oid] = "canceled";
+        if (r0 && A.os[oid] === r0[1]) delete A.os[oid];
+        U.haptic("impact", "light"); adminRender(); return;
+      }
       var gkb = e.target.closest("[data-gk]");
       if (gkb) { var n = +gkb.dataset.gk; A.gk = A.gk === n ? 0 : n; U.haptic("select"); adminRender(); return; }
       var npx = e.target.closest("[data-npx]");
@@ -446,6 +473,10 @@
     });
     root.addEventListener("input", function (e) {
       if (e.target.id === "stQ") { A.q = e.target.value; A.focusQ = true; adminRender(); }
+      if (e.target.dataset && e.target.dataset.pz != null) {
+        if (!A.pz) A.pz = pzOrig();
+        A.pz[+e.target.dataset.pz] = e.target.value; adminSync();
+      }
       if (e.target.id === "pq") {
         A.pq = e.target.value; adminRender();
         var pq = $("pq"); if (pq) { pq.focus(); pq.setSelectionRange(pq.value.length, pq.value.length); }
@@ -454,9 +485,9 @@
   }
 
   /* ══════════════════════ КУРЬЕР ══════════════════════ */
-  var K = { view: "list", per: "d", sh: null, tk: {}, go: {}, dn: {}, rl: {}, ea: {}, nt: [] };
+  var K = { view: "list", per: "d", sh: null, tk: {}, go: {}, dn: {}, rl: {}, cx: {}, ea: {}, nt: [] };
 
-  function kChanges() { return (K.sh !== null ? 1 : 0) + Object.keys(K.tk).length + Object.keys(K.go).length + Object.keys(K.dn).length + Object.keys(K.rl).length + Object.keys(K.ea).length; }
+  function kChanges() { return (K.sh !== null ? 1 : 0) + Object.keys(K.tk).length + Object.keys(K.go).length + Object.keys(K.dn).length + Object.keys(K.rl).length + Object.keys(K.cx).length + Object.keys(K.ea).length; }
   function kSync() {
     var n = kChanges();
     setCta(n ? "Отправить · " + n : "", kSave);
@@ -464,7 +495,7 @@
   function kSave() {
     var o = { a: "cur" };
     if (K.sh !== null) o.sh = K.sh;
-    ["tk", "go", "dn", "rl"].forEach(function (k) { var ids = Object.keys(K[k]).map(Number); if (ids.length) o[k] = ids; });
+    ["tk", "go", "dn", "rl", "cx"].forEach(function (k) { var ids = Object.keys(K[k]).map(Number); if (ids.length) o[k] = ids; });
     var ea = Object.keys(K.ea).map(function (k) { return K.ea[k]; });
     if (ea.length) o.ea = ea;
     if (K.nt.length) o.nt = K.nt;
@@ -499,7 +530,7 @@
     var my = D.my || [];
     html += '<h3 class="psec">Мои заказы</h3>' + (my.length ? my.map(function (r) {
       var id = r[0], st = r[1], bonus = r[4] * rate[0];
-      var act = K.dn[id] ? "dn" : K.go[id] ? "go" : K.rl[id] ? "rl" : "";
+      var act = K.dn[id] ? "dn" : K.go[id] ? "go" : K.rl[id] ? "rl" : K.cx[id] ? "cx" : "";
       return '<article class="ocard' + (act ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[8]) +
         '</span><span class="pill pill--' + STATUS_CLS[st] + '">' + STATUS[st] + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[5]) + gis(r[5]) + "</div>" +
@@ -509,7 +540,10 @@
         '<div class="ocard__btns">' +
         (st === "taken" ? '<button data-k="go" data-id="' + id + '" aria-pressed="' + (act === "go") + '">🚗 Выехал</button>' : "") +
         '<button data-k="dn" data-id="' + id + '" aria-pressed="' + (act === "dn") + '">✅ Доставлен</button>' +
-        '<button data-k="rl" data-id="' + id + '" aria-pressed="' + (act === "rl") + '">↩️ Отказаться</button></div></article>';
+        '<button data-k="rl" data-id="' + id + '" aria-pressed="' + (act === "rl") + '">↩️ Отказаться</button>' +
+        '<button class="is-danger" data-k="cx" data-id="' + id + '" aria-pressed="' + (act === "cx") + '">❌ Отменить заказ</button></div>' +
+        (act === "rl" ? '<p class="ocard__hint muted small">Заказ вернётся в общий список — его возьмёт другой курьер.</p>' :
+          act === "cx" ? '<p class="ocard__hint muted small">Клиент отказался — заказ закроется, товар вернётся в наличие, админ получит уведомление.</p>' : "") + "</article>";
     }).join("") : '<p class="empty">Сейчас у тебя нет заказов.</p>');
 
     var av = D.av || [];
@@ -551,7 +585,7 @@
         if (k === "tk") { if (K.tk[id]) delete K.tk[id]; else K.tk[id] = 1; }
         else {
           var was = K[k][id];
-          delete K.go[id]; delete K.dn[id]; delete K.rl[id];
+          delete K.go[id]; delete K.dn[id]; delete K.rl[id]; delete K.cx[id];
           if (!was) K[k][id] = 1;
         }
         U.haptic("select"); kRender();

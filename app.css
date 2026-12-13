@@ -231,7 +231,22 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .trow__n{font:900 18px/1 var(--display);text-align:center}
 .trow__name{font-weight:600}
 .trow__sum{font:900 18px/1 var(--display)}
-.trow--1{background:linear-gradient(90deg,rgba(255,255,255,.07),transparent);border-radius:12px}
+/* топ месяца: тройка лидеров крупнее, приз над ником */
+.tpod{margin:0 0 10px;padding:14px 16px 16px;border-radius:var(--r-m);background:var(--plate);border:1px solid var(--line)}
+.tpod--1{padding:18px 18px 20px;border-color:var(--muted);border-color:color-mix(in srgb,var(--text) 30%,transparent);background:var(--plate);background:linear-gradient(160deg,color-mix(in srgb,var(--text) 9%,var(--plate)),var(--plate) 60%)}
+.tpod.is-free .tpod__name{color:var(--muted);font-weight:600}
+.tpod__prize{display:flex;align-items:center;gap:6px;margin-bottom:10px;padding:6px 10px;width:fit-content;max-width:100%;border-radius:999px;background:var(--plate-2);border:1px solid var(--line);font-size:13px;font-weight:700;line-height:1.25}
+.tpod--1 .tpod__prize{font-size:14px}
+.tpod__row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
+.tpod__m{font-size:30px;line-height:1}
+.tpod--1 .tpod__m{font-size:42px}
+.tpod__name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:800 19px/1.15 var(--display)}
+.tpod--1 .tpod__name{font-size:25px;letter-spacing:-.01em}
+.tpod__sum{font:900 19px/1 var(--display)}
+.tpod--1 .tpod__sum{font-size:24px}
+#topList .tpod+.trow,#topList .tpod:last-of-type{margin-bottom:12px}
+.pf__cx{margin-top:10px;width:100%;height:38px;border-radius:10px;background:transparent;border:1px solid var(--line);color:#ff8f8f;font-weight:700;font-size:13px}
+.pf__cx:active{background:var(--plate-2)}
 
 /* общий поиск по вкусам */
 .hits{grid-column:1/-1;display:flex;flex-direction:column;gap:6px}
@@ -333,6 +348,9 @@ body.is-panel #app,body.is-panel .gate{display:none!important}
 .ocard__btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .ocard__btns button{flex:1 1 auto;height:40px;padding:0 12px;border-radius:10px;background:var(--plate-2);border:1px solid var(--line);font-weight:600;font-size:14px}
 .ocard__btns button[aria-pressed="true"]{background:var(--chrome);color:var(--ink);border-color:transparent}
+.ocard__btns button.is-danger{color:#ff8f8f}
+.ocard__btns button.is-danger[aria-pressed="true"]{background:#c4373a;color:#fff}
+.ocard__hint{margin:8px 2px 0}
 .tel{color:var(--text);font-weight:600}
 .pill{padding:4px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#26262c;color:#ddd;white-space:nowrap}
 .pill--new{background:var(--text);color:var(--black)}

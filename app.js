@@ -238,26 +238,45 @@
   }
 
   /* ───── топ покупателей ───── */
+  var MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+  var MONTHS_PREP = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+  function topMonth() { var m = (S.D && S.D.tm) || (new Date().getMonth() + 1); return m - 1; }
   function renderTopTeaser() {
-    var top = (S.D && S.D.top) || [];
+    var top = (S.D && S.D.top) || [], pz = (S.D && S.D.tp) || [];
     var el = $("topTeaser");
-    if (!top.length) { el.hidden = true; return; }
+    if (!top.length && !pz[0]) { el.hidden = true; return; }
     el.hidden = false;
-    el.innerHTML = '<span class="tt__cup">🏆</span><span class="tt__t"><b>Топ покупателей</b><small>Лидер: ' + esc(top[0][0]) + " — " + rub(top[0][1]) +
+    var sub = pz[0] ? "🎁 За 1 место — " + esc(pz[0]) : "Лидер: " + esc(top[0][0]) + " — " + rub(top[0][1]);
+    el.innerHTML = '<span class="tt__cup">🏆</span><span class="tt__t"><b>Топ месяца</b><small>' + sub +
       '</small></span><span class="tt__go">›</span>';
   }
   function renderTop() {
-    var top = (S.D && S.D.top) || [];
-    var medals = ["🥇", "🥈", "🥉"];
-    $("topList").innerHTML = top.length ? top.map(function (r, i) {
-      return '<div class="trow' + (i < 3 ? " trow--" + (i + 1) : "") + '"><span class="trow__n">' + (i < 3 ? medals[i] : i + 1) + '</span><span class="trow__name">' +
+    var top = (S.D && S.D.top) || [], pz = (S.D && S.D.tp) || [];
+    var medals = ["🥇", "🥈", "🥉"], places = ["1 место", "2 место", "3 место"];
+    $("topSub").textContent = MONTHS[topMonth()].charAt(0).toUpperCase() + MONTHS[topMonth()].slice(1) +
+      ". Считаются доставленные заказы. Итоги 1-го числа — бот пришлёт всем.";
+    var html = "";
+    for (var i = 0; i < 3; i++) {
+      var r = top[i];
+      if (!r && !pz[i]) continue;
+      html += '<div class="tpod tpod--' + (i + 1) + (r ? "" : " is-free") + '">' +
+        (pz[i] ? '<div class="tpod__prize"><span aria-hidden="true">🎁</span>' + esc(pz[i]) + "</div>" : "") +
+        '<div class="tpod__row"><span class="tpod__m" aria-label="' + places[i] + '">' + medals[i] + "</span>" +
+        '<span class="tpod__name">' + (r ? esc(r[0]) : "Место свободно") + "</span>" +
+        (r ? '<span class="tpod__sum chrome">' + rub(r[1]) + "</span>" : "") + "</div></div>";
+    }
+    html += top.slice(3).map(function (r, j) {
+      return '<div class="trow"><span class="trow__n">' + (j + 4) + '</span><span class="trow__name">' +
         esc(r[0]) + '</span><span class="trow__sum chrome">' + rub(r[1]) + "</span></div>";
-    }).join("") : '<p class="empty">Пока никого — твой заказ может стать первым.</p>';
+    }).join("");
+    if (!top.length) html += '<p class="empty">В этом месяце пока никого — твой заказ может стать первым.</p>';
+    $("topList").innerHTML = html;
   }
 
   /* ───── профиль покупателя ───── */
   var PF_ST = { "new": "Принят", "accepted": "Принят", "ready": "Собран", "taken": "Курьер взял", "delivering": "В пути",
     "done": "Доставлен", "canceled": "Отменён" };
+  var PF_CANCEL = { "new": 1, "accepted": 1, "ready": 1, "taken": 1 };
   function plural3(n, a, b, c) { var m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : (m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c); }
   function renderProfile() {
     var me = S.D && S.D.me, el = $("pfBody");
@@ -270,7 +289,7 @@
     }
     var html = '<div class="pf__hero"><div class="pf__ava">' + esc(name.charAt(0).toUpperCase()) + '</div><div><b>' + esc(name) + "</b><small class=\"muted\">" +
       (me.since ? "С нами с " + esc(me.since) : "Ещё без заказов") + "</small></div>" +
-      (me.p ? '<button class="pf__place" data-pftop="1">🏆 ' + me.p + " место</button>" : "") + "</div>";
+      (me.p ? '<button class="pf__place" data-pftop="1">🏆 ' + me.p + " место в " + MONTHS_PREP[topMonth()] + "</button>" : "") + "</div>";
     html += '<div class="pf__stats"><div class="pf__big"><span class="muted">Заказал на</span><b class="chrome">' + rub(me.t) + "</b></div>" +
       "<div><b>" + me.q + "</b><span>" + plural3(me.q, "штука", "штуки", "штук") + "</span></div>" +
       "<div><b>" + me.c + "</b><span>" + plural3(me.c, "заказ", "заказа", "заказов") + "</span></div>" +
@@ -290,10 +309,23 @@
     html += '<h3 class="pf__h">История заказов</h3>' + ((me.h || []).length ? me.h.map(function (r) {
       return '<div class="pf__ord' + (r[4] === "canceled" ? " is-off" : "") + '"><div class="pf__ord-top"><b>№' + r[0] + '</b><span class="muted">' + esc(r[1]) +
         '</span><span class="pf__st pf__st--' + esc(r[4]) + '">' + (PF_ST[r[4]] || r[4]) + "</span></div>" +
-        '<div class="pf__ord-items">' + esc(r[5]) + '</div><div class="pf__ord-sum"><span class="muted">' + r[2] + " шт</span><b>" + rub(r[3]) + "</b></div></div>";
+        '<div class="pf__ord-items">' + esc(r[5]) + '</div><div class="pf__ord-sum"><span class="muted">' + r[2] + " шт</span><b>" + rub(r[3]) + "</b></div>" +
+        (PF_CANCEL[r[4]] ? '<button class="pf__cx" data-pfcx="' + r[0] + '">Отменить заказ</button>' : "") + "</div>";
     }).join("") : '<p class="empty">Заказов пока нет — самое время выбрать что-нибудь 🙂</p>');
     html += '<p class="muted small pf__note">В сумму и штуки входят только доставленные заказы.</p>';
     el.innerHTML = html;
+  }
+
+  function cancelOrder(oid) {
+    if (!inTg) { toast("Открой витрину в Telegram, чтобы отменить заказ"); return; }
+    if (tg.initDataUnsafe && tg.initDataUnsafe.query_id) { toast("Открой витрину кнопкой «🛍 Витрина» внизу чата — тогда получится отменить"); return; }
+    var go = function (ok) {
+      if (!ok) return;
+      haptic("notify", "warning");
+      try { tg.sendData(JSON.stringify({ a: "cx", o: oid })); } catch (x) { toast("Не удалось отправить — напиши нам в чат"); }
+    };
+    if (tg.showConfirm && ver("6.2")) tg.showConfirm("Отменить заказ №" + oid + "? Товар вернётся в наличие.", go);
+    else if (window.confirm("Отменить заказ №" + oid + "?")) go(true);
   }
 
   /* ───── карточка товара ───── */
@@ -744,6 +776,8 @@
     $("pfBtn").addEventListener("click", function () { haptic("impact", "light"); show("profile"); });
     $("pfBody").addEventListener("click", function (e) {
       if (e.target.closest("[data-pftop]")) { haptic("select"); show("top"); return; }
+      var cx = e.target.closest("[data-pfcx]");
+      if (cx) { cancelOrder(+cx.dataset.pfcx); return; }
       if (e.target.closest("[data-ghon]")) { applyTheme("ghetto", true); haptic("impact", "medium"); toast("Тема: Гетто ЧБ"); renderProfile(); }
     });
     $("pfBody").addEventListener("submit", function (e) {
