@@ -351,6 +351,9 @@ body.is-panel #app,body.is-panel .gate{display:none!important}
 .ocard__btns button.is-danger{color:#ff8f8f}
 .ocard__btns button.is-danger[aria-pressed="true"]{background:#c4373a;color:#fff}
 .ocard__hint{margin:8px 2px 0}
+.is-reset{opacity:.35;text-decoration:line-through}
+.topreset{margin-top:16px}
+.topreset+p{margin-top:8px}
 .tel{color:var(--text);font-weight:600}
 .pill{padding:4px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#26262c;color:#ddd;white-space:nowrap}
 .pill--new{background:var(--text);color:var(--black)}

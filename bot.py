@@ -784,6 +784,7 @@ def month_bounds(key):
 def month_ranking(key=None):
     """Топ месяца: [(uid, имя, сумма, username)] по доставленным заказам, закрытым в этом месяце."""
     t0, t1 = month_bounds(key or month_key())
+    t0 = max(t0, float(STATE.get("top_reset") or 0))  # админ обнулил топ — считаем с этого момента
     agg = {}
     for o in sorted(ORDERS["items"].values(), key=lambda o: o["id"]):
         if o["status"] != "done":
@@ -976,6 +977,9 @@ def customer_profile(uid, keep=8):
 def build_payload(role, uid, trim=0):
     d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10),
          "tp": prizes(), "tm": datetime.now().month}
+    tr = float(STATE.get("top_reset") or 0)
+    if tr >= month_bounds(month_key())[0]:
+        d["tf"] = datetime.fromtimestamp(tr).strftime("%d.%m")
     if EXTRA:
         d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or []),
                    STATE["img"].get(x["id"]) or ""] for x in EXTRA]
@@ -1758,6 +1762,9 @@ def handle_admin_batch(uid, d):
                 report.append("🛵 №%s → %s" % (o["id"], courier_name(o["courier"]) if o.get("courier") else "без курьера"))
         except (Exception,):
             continue
+    if d.get("tr") == 1:
+        STATE["top_reset"] = time.time()
+        report.append("🏆 Топ обнулён — считаем заново с этой минуты.")
     if isinstance(d.get("pz"), list) and len(d["pz"]) == 3:
         STATE["prizes"] = [str(x or "").strip()[:60] for x in d["pz"]]
         report.append("🏆 Призы месяца: " + " / ".join(x or "—" for x in STATE["prizes"]))

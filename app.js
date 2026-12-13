@@ -253,7 +253,7 @@
   function renderTop() {
     var top = (S.D && S.D.top) || [], pz = (S.D && S.D.tp) || [];
     var medals = ["🥇", "🥈", "🥉"], places = ["1 место", "2 место", "3 место"];
-    $("topSub").textContent = MONTHS[topMonth()].charAt(0).toUpperCase() + MONTHS[topMonth()].slice(1) +
+    $("topSub").textContent = MONTHS[topMonth()].charAt(0).toUpperCase() + MONTHS[topMonth()].slice(1) + (S.D && S.D.tf ? ", с " + S.D.tf : "") +
       ". Считаются доставленные заказы. Итоги 1-го числа — бот пришлёт всем.";
     var html = "";
     for (var i = 0; i < 3; i++) {

@@ -67,11 +67,11 @@
   function payTag(p, ch) { return p === "t" ? "💳 переводом" : "💵 наличными" + (ch ? ", сдача с " + rub(ch) : ""); }
 
   /* ══════════════════════ АДМИН ══════════════════════ */
-  var A = { pz: null, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
+  var A = { pz: null, tr: 0, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
 
   function adminChanges() {
     return Object.keys(A.st).length + Object.keys(A.os).length + Object.keys(A.oc).length + Object.keys(A.rc).length +
-      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0);
+      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0);
   }
   function pzOrig() { var p = D.tp || []; return [p[0] || "", p[1] || "", p[2] || ""]; }
   function pzChanged() { if (!A.pz) return false; var o = pzOrig(); return A.pz.some(function (x, i) { return x.trim() !== o[i]; }); }
@@ -100,6 +100,7 @@
     if (A.nt.length) o.nt = A.nt;
     if (A.gk) o.gk = A.gk;
     if (pzChanged()) o.pz = A.pz.map(function (x) { return x.trim(); });
+    if (A.tr) o.tr = 1;
     if (A.nv.length) o.nv = A.nv;
     if (A.ph) o.ph = A.ph;
     send(o, A.nt.length ? "Клиент предупреждён" : "Изменения отправлены");
@@ -372,9 +373,14 @@
       return "<label>" + medals[i] + " Приз за " + (i + 1) + ' место<input data-pz="' + i + '" maxlength="60" value="' + esc(pz[i]) +
         '" placeholder="' + ["Например, жижа на выбор", "Например, скидка 500 ₽", "Например, одноразка"][i] + '"></label>';
     }).join("") + '<p class="muted small">Оставь поле пустым, если приза за это место нет.</p></div>';
-    html += '<h3 class="psec">Сейчас в топе · ' + MONTHS[m] + "</h3>" + (top.length ? top.map(function (r, i) {
+    html += '<h3 class="psec">Сейчас в топе · ' + MONTHS[m] + (D.tf ? ", с " + esc(D.tf) : "") + "</h3>" +
+      '<div class="' + (A.tr ? "is-reset" : "") + '">' + (top.length ? top.map(function (r, i) {
       return '<div class="hrow"><span>' + (i < 3 ? medals[i] : i + 1 + ".") + " " + esc(r[0]) + "</span><span></span><b class=\"chrome\">" + rub(r[1]) + "</b></div>";
-    }).join("") : '<p class="empty">В этом месяце доставленных заказов ещё нет.</p>');
+    }).join("") : '<p class="empty">Пока пусто — доставленных заказов ещё нет.</p>') + "</div>";
+    html += '<div class="ocard__btns topreset"><button class="is-danger" data-tr="1" aria-pressed="' + !!A.tr + '">' +
+      (A.tr ? "✓ Топ будет обнулён" : "🗑 Обнулить топ") + "</button></div>" +
+      '<p class="muted small">' + (A.tr ? "Нажми «Сохранить» — топ начнётся с нуля с этой минуты. Нажми ещё раз, чтобы передумать." :
+        "Топ начнётся с нуля: все места и суммы в нём сбросятся. Покупки в профилях покупателей и тема «Гетто ЧБ» не пропадут. 1-го числа топ и так начинается заново.") + "</p>";
     return html;
   }
   function adminRoute() { return '<div id="rtRoot" class="rt"></div>'; }
@@ -419,6 +425,7 @@
       if (phb) { A.ph = phb.dataset.ph; adminSave(); return; }
       var nvo = e.target.closest("[data-nvo]");
       if (nvo) { var ii = +nvo.dataset.nvo; A.nvOpen = A.nvOpen === ii ? null : ii; adminRender(); var f = root.querySelector('[data-nvf="' + ii + '"] input'); if (f) f.focus(); return; }
+      if (e.target.closest("[data-tr]")) { A.tr = A.tr ? 0 : 1; U.haptic("impact", A.tr ? "heavy" : "light"); adminRender(); return; }
       var ocx = e.target.closest("[data-ocx]");
       if (ocx) {
         var oid = ocx.dataset.ocx, r0 = (D.o || []).filter(function (x) { return x[0] === +oid; })[0];
