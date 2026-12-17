@@ -20,7 +20,11 @@
 
   /* ── состояние маршрута хранится у курьера в телефоне ── */
   function stateKey() { return "jugg_route_" + C.role; }
-  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode }); }
+  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start, batch: R.batch, seg: R.seg }); }
+  /* откуда начинаем: точка выдачи, своя точка (адрес) или «где я сейчас» */
+  function S0() { return R.start && R.start.geo ? R.start : C.start; }
+  function startLabel() { return R.start && R.start.geo ? (R.start.me ? "Где я сейчас" : "Свой старт") : "Точка выдачи"; }
+  var BATCH = 10;
   var geoCache = load(GEO_KEY, {});
   function cacheGeo(addr, g) { geoCache[addr] = g; save(GEO_KEY, geoCache); }
 
@@ -44,7 +48,7 @@
   /* Сортировка. "far" — от ближних к дальним по расстоянию от точки выдачи;
      "chain" — каждый следующий адрес ближайший к предыдущему (меньше петлять). */
   function sortByDistance() {
-    var list = allPoints(), start = C.start.geo, rest = list.filter(function (p) { return p.geo; }), noGeo = list.filter(function (p) { return !p.geo; });
+    var list = allPoints(), start = S0().geo, rest = list.filter(function (p) { return p.geo; }), noGeo = list.filter(function (p) { return !p.geo; });
     var out = [];
     if (R.mode === "chain") {
       var cur = start;
@@ -95,8 +99,8 @@
   }
 
   /* ── отрисовка ── */
-  function yandexLink(list) {
-    var pts = [C.start.geo].concat(list.filter(function (p) { return p.geo; }).map(function (p) { return p.geo; })).filter(Boolean);
+  function yandexLink(list, from) {
+    var pts = [from || S0().geo].concat(list.filter(function (p) { return p.geo; }).map(function (p) { return p.geo; })).filter(Boolean);
     if (pts.length < 2) return "";
     return "https://yandex.ru/maps/?rtt=auto&rtext=" + pts.map(function (g) { return g[0] + "," + g[1]; }).join("~");
   }
@@ -108,9 +112,10 @@
     var flags = (p.edited ? '<span class="pill pill--new">новый адрес</span>' : "") + (p.cancel ? '<span class="pill pill--cancel">будет снят</span>' : "") +
       (!p.geo ? '<span class="pill pill--cancel">не найден на карте</span>' : "");
     var badge = rank === 1 ? '<span class="rt__badge rt__badge--near">Ближайший</span>' : rank === -1 ? '<span class="rt__badge">Самый дальний</span>' : "";
-    var dist = ds != null ? '<div class="rt__dist"><b>' + fmtKm(ds) + "</b> от точки выдачи" + (i > 0 && dp != null ? '<span class="muted"> · +' + fmtKm(dp) + " от предыдущей</span>" : "") + "</div>" : "";
+    var dist = ds != null ? '<div class="rt__dist"><b>' + fmtKm(ds) + "</b> от старта" + (i > 0 && dp != null ? '<span class="muted"> · +' + fmtKm(dp) + " от предыдущей</span>" : "") + "</div>" : "";
     return '<article class="rt__stop' + (p.cancel ? " is-off" : "") + (rank === 1 ? " is-near" : "") + '" data-rk="' + p.k + '"><div class="rt__num">' + (i + 1) + "</div><div class=\"rt__body\">" +
-      badge + '<div class="rt__addr">' + esc(p.addr || "Адрес не указан") + " " + flags + "</div>" + dist + who + '<div class="rt__meta">' + meta + "</div>" +
+      badge + '<div class="rt__addr">' + esc(p.addr || "Адрес не указан") + " " + flags + "</div>" + dist +
+      (p.items ? '<div class="rt__items">📦 ' + esc(p.items) + "</div>" : "") + who + '<div class="rt__meta">' + meta + "</div>" +
       '<div class="rt__btns">' +
       (!p.custom && (p.user || p.oid) ? '<button data-a="warn">📣 Предупредить</button>' : "") +
       (p.user ? '<button data-a="chat">💬 Написать</button>' : "") +
@@ -119,51 +124,75 @@
       "</div></div></article>";
   }
 
+  /* разбивка на пачки по 10: пачка 2 начинается от последнего адреса пачки 1 */
+  function segments(list) {
+    if (!R.batch || list.length <= BATCH) return null;
+    var out = [];
+    for (var i = 0; i < list.length; i += BATCH) out.push([i, Math.min(list.length, i + BATCH)]);
+    return out;
+  }
   function draw() {
-    var list = allPoints(), st = C.start.geo;
+    var all = allPoints(), st0 = S0(), segs = segments(all);
+    if (!segs) R.seg = 0;
+    if (segs && R.seg >= segs.length) R.seg = segs.length - 1;
+    var a0 = segs ? segs[R.seg][0] : 0, list = segs ? all.slice(segs[R.seg][0], segs[R.seg][1]) : all;
+    // старт пачки: для первой — выбранный старт, для следующих — последний адрес предыдущей
+    var from = st0.geo, fromLabel = startLabel(), fromAddr = st0.addr;
+    if (segs && R.seg > 0) {
+      for (var q = a0 - 1; q >= 0; q--) if (all[q].geo) { from = all[q].geo; fromLabel = "Конец пачки " + R.seg; fromAddr = all[q].addr; break; }
+    }
+    var st = from;
     var dist = 0, prev = st;
     list.forEach(function (p) { if (p.geo && prev) { dist += km(prev, p.geo); prev = p.geo; } else if (p.geo) prev = p.geo; });
-    // ближайший и самый дальний — по расстоянию от точки выдачи
+    // ближайший и самый дальний — по расстоянию от старта
     var near = null, far = null, nd = Infinity, fd = -1;
     list.forEach(function (p) {
-      if (!p.geo || p.cancel) return;
+      if (!p.geo || p.cancel || !st) return;
       var d = km(st, p.geo);
       if (d < nd) { nd = d; near = p.k; }
       if (d > fd) { fd = d; far = p.k; }
     });
-    var yl = yandexLink(list);
+    var yl = yandexLink(list, from);
     var status = R.manual
       ? '<div class="rt__status is-manual"><span>✋ Порядок изменён вручную</span><button id="rtSort">Отсортировать заново</button></div>'
       : '<div class="rt__status"><span>' + (R.mode === "chain"
-        ? "🔗 Цепочкой: от точки выдачи каждый следующий адрес — ближайший к предыдущему"
-        : "📏 От точки выдачи: сначала ближние, потом дальние") + "</span></div>";
-    var html = '<div class="rt__head"><div><b>' + list.length + " " + plural(list.length, "точка", "точки", "точек") + '</b><span class="muted" id="rtSum">~' +
-      fmtKm(dist * 1.3) + " в пути</span></div>" +
+        ? "🔗 Цепочкой: от старта каждый следующий адрес — ближайший к предыдущему"
+        : "📏 От старта: сначала ближние, потом дальние") + "</span></div>";
+    var segBar = "";
+    if (all.length > BATCH) {
+      segBar = '<div class="rt__batch"><label class="rt__tgl"><input type="checkbox" id="rtBatch"' + (R.batch ? " checked" : "") + "> Развозить пачками по " + BATCH + "</label>" +
+        (segs ? '<div class="ptabs ptabs--sm">' + segs.map(function (g, i) {
+          return '<button data-seg="' + i + '" aria-selected="' + (i === R.seg) + '">' + (g[0] + 1) + "–" + g[1] + "</button>";
+        }).join("") + "</div>" : "") + "</div>";
+    }
+    var html = '<div class="rt__head"><div><b>' + list.length + " " + plural(list.length, "точка", "точки", "точек") + (segs ? " из " + all.length : "") +
+      '</b><span class="muted" id="rtSum">~' + fmtKm(dist * 1.3) + " в пути</span></div>" +
       (yl ? '<a class="pbtn" id="rtNav" href="' + esc(yl) + '" target="_blank" rel="noopener">Навигатор ↗</a>' : "") + "</div>" +
       '<div class="ptabs ptabs--sm rt__mode"><button data-mode="far" aria-selected="' + (!R.manual && R.mode !== "chain") + '">По удалённости</button>' +
-      '<button data-mode="chain" aria-selected="' + (!R.manual && R.mode === "chain") + '">Цепочкой (короче путь)</button></div>' + status +
+      '<button data-mode="chain" aria-selected="' + (!R.manual && R.mode === "chain") + '">Цепочкой (короче путь)</button></div>' + status + segBar +
       '<div class="rt__map" id="rtMap"></div>' +
-      '<div class="rt__start"><span class="rt__home">⌂</span><div><b>Точка выдачи</b><div class="muted small">' + esc(C.start.addr) + "</div></div></div>" +
+      '<div class="rt__start"><span class="rt__home">⌂</span><div><b>' + esc(fromLabel) + '</b><div class="muted small">' + esc(fromAddr || "") + "</div></div>" +
+      (segs && R.seg > 0 ? "" : '<button class="rt__chg" id="rtStart">Изменить старт</button>') + "</div>" +
       (list.length ? list.map(function (p, i) {
-        var ds = p.geo ? km(st, p.geo) : null, pg = null;
+        var ds = p.geo && st ? km(st, p.geo) : null, pg = null;
         for (var k = i - 1; k >= 0; k--) if (list[k].geo) { pg = list[k].geo; break; }
-        var dp = p.geo ? km(pg || st, p.geo) : null;
+        var dp = p.geo && (pg || st) ? km(pg || st, p.geo) : null;
         var rank = p.k === near ? 1 : (p.k === far && far !== near ? -1 : 0);
-        return stopCard(p, i, list.length, ds, dp, rank);
+        return stopCard(p, a0 + i, all.length, ds, dp, rank);
       }).join("") : '<p class="empty">Адресов для маршрута нет.</p>') +
       (Object.keys(R.hidden).length ? '<button class="rt__restore" id="rtRestore">Вернуть убранные точки · ' + Object.keys(R.hidden).length + "</button>" : "") +
       '<form class="pform" id="rtAdd" autocomplete="off"><label>Добавить точку<input id="rtAddr" placeholder="Улица, дом" maxlength="120"></label>' +
       '<label>Подпись (необязательно)<input id="rtLabel" placeholder="Например, забрать сдачу" maxlength="40"></label>' +
       '<button class="pbtn" type="submit">+ Добавить в маршрут</button></form>' +
-      '<p class="muted small rt__note">Порядок и свои точки сохраняются в этом телефоне. Новый адрес, снятие заказа и «Предупредить» уходят в бота.</p>';
+      '<p class="muted small rt__note">Порядок, старт и свои точки сохраняются в этом телефоне. Новый адрес, снятие заказа и «Предупредить» уходят в бота.</p>';
     var keepScroll = window.scrollY;
     root.innerHTML = html;
     window.scrollTo(0, keepScroll);
-    drawMap(list);
+    drawMap(list, from, fromLabel, a0);
   }
   function plural(n, a, b, c) { var m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c); }
 
-  function drawMap(list) {
+  function drawMap(list, from, fromLabel, a0) {
     var el = document.getElementById("rtMap");
     if (!el || !window.JMap || !window.JMap.loadLeaflet) return;
     window.JMap.loadLeaflet().then(function (L) {
@@ -172,16 +201,17 @@
       window.JMap.tiles(L).addTo(map);
       layer = L.layerGroup().addTo(map);
       var bounds = [];
-      if (C.start.geo) {
-        L.marker(C.start.geo, { icon: L.divIcon({ className: "rtpin rtpin--home", html: "⌂", iconSize: [34, 34], iconAnchor: [17, 17] }) })
-          .addTo(layer).bindPopup("<b>Точка выдачи</b><br>" + esc(C.start.addr));
-        bounds.push(C.start.geo);
+      if (from) {
+        L.marker(from, { icon: L.divIcon({ className: "rtpin rtpin--home", html: "⌂", iconSize: [34, 34], iconAnchor: [17, 17] }) })
+          .addTo(layer).bindPopup("<b>" + esc(fromLabel) + "</b>");
+        bounds.push(from);
       }
       list.forEach(function (p, i) {
         if (!p.geo) return;
-        var m = L.marker(p.geo, { icon: L.divIcon({ className: "rtpin" + (p.custom ? " rtpin--own" : "") + (p.cancel ? " rtpin--off" : ""), html: String(i + 1), iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(layer);
-        var pop = '<div class="rtpop"><b>' + (i + 1) + ". " + esc(p.name || "Точка") + "</b>" + (p.user ? '<div class="rt__user">@' + esc(p.user) + "</div>" : "") +
+        var m = L.marker(p.geo, { icon: L.divIcon({ className: "rtpin" + (p.custom ? " rtpin--own" : "") + (p.cancel ? " rtpin--off" : ""), html: String(a0 + i + 1), iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(layer);
+        var pop = '<div class="rtpop"><b>' + (a0 + i + 1) + ". " + esc(p.name || "Точка") + "</b>" + (p.user ? '<div class="rt__user">@' + esc(p.user) + "</div>" : "") +
           "<div>" + esc(p.addr) + "</div>" + (p.oid ? '<div class="muted">№' + p.oid + " · " + rub(p.sum) + "</div>" : "") +
+          (p.items ? '<div class="rtpop__items">📦 ' + esc(p.items) + "</div>" : "") +
           (p.custom ? "" : '<div class="rtpop__btns"><button data-pk="' + p.k + '" data-a="warn">📣 Предупредить</button>' +
             (p.user ? '<button data-pk="' + p.k + '" data-a="chat">💬 Написать</button>' : "") + "</div>") + "</div>";
         m.bindPopup(pop);
@@ -190,13 +220,13 @@
       if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28] });
       else if (bounds.length) map.setView(bounds[0], 14);
       else map.setView([55.172, 59.672], 12);
-      roadLine(list);
+      roadLine(list, from);
     }).catch(function () { el.innerHTML = '<p class="empty">Карта не загрузилась — список ниже работает.</p>'; });
   }
 
   /* линия маршрута по дорогам (OSRM); если сервис недоступен — пунктир по прямой */
-  function roadLine(list) {
-    var L = window.L, pts = [C.start.geo].concat(list.filter(function (p) { return p.geo && !p.cancel; }).map(function (p) { return p.geo; })).filter(Boolean);
+  function roadLine(list, from) {
+    var L = window.L, pts = [from].concat(list.filter(function (p) { return p.geo && !p.cancel; }).map(function (p) { return p.geo; })).filter(Boolean);
     if (lineLayer) { lineLayer.remove(); lineLayer = null; }
     if (pts.length < 2) return;
     lineLayer = L.polyline(pts, { color: "#ff3b55", weight: 3, opacity: .55, dashArray: "6 8" }).addTo(map);
@@ -267,6 +297,51 @@
       });
     });
   }
+  function startSheet() {
+    var cur = R.start && R.start.geo && !R.start.me ? R.start.addr : "";
+    sheet("<h3>Откуда начинаешь развозить</h3><p class=\"muted small\">Маршрут отсортируется от этой точки. Сейчас: " + esc(startLabel()) + "</p>" +
+      '<form class="pform" id="rsStart"><input id="rsSAddr" value="' + esc(cur) + '" placeholder="Улица, дом — например, Ленина 5" maxlength="120"><p class="err" id="rsSErr"></p>' +
+      '<button class="pbtn" type="submit">Начать отсюда</button></form><div class="rtsheet__col">' +
+      '<button class="pbtn pbtn--ghost" data-st="me">📍 Где я сейчас</button>' +
+      (R.start && R.start.geo ? '<button class="pbtn pbtn--ghost" data-st="home">⌂ Вернуть точку выдачи</button>' : "") +
+      '<button class="pbtn pbtn--ghost" data-x="1">Отмена</button></div>',
+    function (w, close) {
+      function done(st, msg) { R.start = st; R.seg = 0; sortByDistance(); persist(); close(); draw(); haptic("notify", "success"); toast(msg); }
+      w.querySelector("form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var a = w.querySelector("#rsSAddr").value.trim();
+        if (a.length < 4) { w.querySelector("#rsSErr").textContent = "Напиши улицу и дом"; return; }
+        w.querySelector("button[type=submit]").textContent = "Ищу на карте…";
+        geocode(a).then(function (g) {
+          if (!g) { w.querySelector("#rsSErr").textContent = "Не нашёл на карте — проверь адрес"; w.querySelector("button[type=submit]").textContent = "Начать отсюда"; return; }
+          done({ addr: a, geo: g }, "Маршрут от «" + a + "»");
+        });
+      });
+      w.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-st]");
+        if (!b) return;
+        if (b.dataset.st === "home") { done(null, "Маршрут от точки выдачи"); return; }
+        b.textContent = "Определяю…";
+        var ok = function (lat, lon) { done({ addr: "Моё место (" + lat.toFixed(4) + ", " + lon.toFixed(4) + ")", geo: [+lat.toFixed(6), +lon.toFixed(6)], me: 1 }, "Маршрут от того места, где ты сейчас"); };
+        var fail = function () { b.textContent = "📍 Где я сейчас"; toast("Не получилось узнать место — впиши адрес"); };
+        var lm = C.tg && C.tg.LocationManager;
+        if (lm && lm.init) {
+          try {
+            lm.init(function () {
+              if (!lm.isLocationAvailable) return navGeo();
+              lm.getLocation(function (d) { if (d) ok(d.latitude, d.longitude); else fail(); });
+            });
+            return;
+          } catch (x) {}
+        }
+        navGeo();
+        function navGeo() {
+          if (!navigator.geolocation) return fail();
+          navigator.geolocation.getCurrentPosition(function (pos) { ok(pos.coords.latitude, pos.coords.longitude); }, fail, { enableHighAccuracy: true, timeout: 12000 });
+        }
+      });
+    });
+  }
   function warn(p) {
     var opts = [[0, "Я на месте"], [3, "Буду через 3 мин"], [5, "Через 5 мин"], [10, "Через 10 мин"]];
     sheet("<h3>Предупредить клиента</h3><p class=\"muted small\">" + esc(p.name || "") + (p.user ? " · @" + esc(p.user) : "") + " · " + esc(p.addr) + "</p>" +
@@ -301,6 +376,9 @@
         return;
       }
       if (e.target.closest("#rtRestore")) { R.hidden = {}; persist(); draw(); return; }
+      if (e.target.closest("#rtStart")) { startSheet(); return; }
+      var sg = e.target.closest("[data-seg]");
+      if (sg) { R.seg = +sg.dataset.seg; persist(); draw(); haptic("select"); window.scrollTo(0, root.offsetTop); return; }
       var nav = e.target.closest("#rtNav");
       if (nav && C.tg && C.tg.openLink) { e.preventDefault(); try { C.tg.openLink(nav.href); } catch (x) { location.href = nav.href; } return; }
       var b = e.target.closest("[data-a]");
@@ -320,6 +398,9 @@
       if (a === "del") return delPoint(p);
       if (a === "warn") return warn(p);
       if (a === "chat") return chat(p);
+    });
+    root.addEventListener("change", function (e) {
+      if (e.target.id === "rtBatch") { R.batch = e.target.checked ? 1 : 0; R.seg = 0; persist(); draw(); haptic("select"); }
     });
     root.addEventListener("submit", function (e) {
       if (e.target.id !== "rtAdd") return;
@@ -352,7 +433,8 @@
   function mount(el, cfg) {
     C = cfg; root = el;
     var st = load(stateKey(), {});
-    R = { order: st.order || [], hidden: st.hidden || {}, custom: st.custom || [], edits: {}, manual: !!st.manual, mode: st.mode || "far" };
+    R = { order: st.order || [], hidden: st.hidden || {}, custom: st.custom || [], edits: {}, manual: !!st.manual, mode: st.mode || "far",
+      start: st.start || null, batch: st.batch == null ? 1 : st.batch, seg: st.seg || 0 };
     // правки адресов держим, только пока заказ ещё в списке и адрес в нём старый
     var live = {};
     C.points.forEach(function (p) { live[p.oid] = p; });

@@ -71,11 +71,19 @@
   function payTag(p, ch) { return p === "t" ? "💳 переводом" : "💵 наличными" + (ch ? ", сдача с " + rub(ch) : ""); }
 
   /* ══════════════════════ АДМИН ══════════════════════ */
-  var A = { pz: null, tr: 0, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
+  /* как называть варианты: у подов — цвета, у жидкостей/одноразок/снюса — вкусы */
+  function vlab(p) {
+    var t = (p && p.variants_title) || (p && p.cat === "pods" ? "Цвета" : "Вкусы");
+    var one = /цвет/i.test(t) ? "цвет" : /вкус/i.test(t) ? "вкус" : "вариант";
+    return { many: t, one: one };
+  }
+  function catLab(cat) { return vlab({ cat: cat, variants_title: cat === "pods" ? "Цвета" : cat === "parts" ? "Варианты" : "Вкусы" }); }
+  var CAT_PH = { pods: "Чёрный\nСеребристый\nГрадиент синий", parts: "0.6 Ом\n0.8 Ом\n1.0 Ом" };
+  var A = { pz: null, tr: 0, dl: {}, dlOpen: null, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
 
   function adminChanges() {
     return Object.keys(A.st).length + Object.keys(A.os).length + Object.keys(A.oc).length + Object.keys(A.rc).length +
-      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0);
+      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0) + Object.keys(A.dl).length;
   }
   function pzOrig() { var p = D.tp || []; return [p[0] || "", p[1] || "", p[2] || ""]; }
   function pzChanged() { if (!A.pz) return false; var o = pzOrig(); return A.pz.some(function (x, i) { return x.trim() !== o[i]; }); }
@@ -106,6 +114,7 @@
     if (pzChanged()) o.pz = A.pz.map(function (x) { return x.trim(); });
     if (A.tr) o.tr = 1;
     if (A.nv.length) o.nv = A.nv;
+    if (Object.keys(A.dl).length) o.dl = A.dl;
     if (A.ph) o.ph = A.ph;
     send(o, A.nt.length ? "Клиент предупреждён" : "Изменения отправлены");
   }
@@ -114,10 +123,24 @@
     return c ? c[1] : "—";
   }
 
+  /* если все заказы не влезли в кнопку — листаем страницами (бот пришлёт новую кнопку) */
+  function pager(pg, what) {
+    if (!pg) return "";
+    var off = pg[0], total = pg[1], n = pg[2];
+    return '<div class="pager"><span>Показаны ' + what + " <b>" + (off + 1) + "–" + (off + n) + "</b> из <b>" + total + "</b></span>" +
+      (off > 0 ? '<button data-pg="' + Math.max(0, off - n) + '">← Предыдущие</button>' : "") +
+      (off + n < total ? '<button data-pg="' + (off + n) + '">Следующие →</button>' : "") + "</div>";
+  }
+  function pageTo(off) {
+    var dirty = D.r === "a" ? adminChanges() : kChanges();
+    if (dirty) { window.JToast("Сначала сохрани изменения — потом листай"); U.haptic("notify", "error"); return; }
+    if (D.r === "a") send({ a: "adm", cv: S.catalogVersion, pg: off }, "Открываю следующие заказы");
+    else send({ a: "cur", pg: off }, "Открываю следующие заказы");
+  }
   function adminOrders() {
     var list = D.o || [];
     if (!list.length) return '<p class="empty">Активных заказов нет 👌</p>';
-    var html = D.oc > list.length ? '<p class="muted small">Показаны последние ' + list.length + " из " + D.oc + ".</p>" : "";
+    var html = pager(D.pg, "заказы");
     var crs = D.cr || [];
     return html + list.slice().reverse().map(function (r) {
       var id = r[0], st = A.os[id] || r[1], cid = A.oc[id] != null ? A.oc[id] : r[2];
@@ -247,38 +270,46 @@
       '<label>Раздел<select id="npCat">' + cats + "</select></label>" +
       '<label>Название<input id="npName" maxlength="40" placeholder="Например, HUSKY Double Ice" required></label>' +
       '<div class="row2"><label>Цена, ₽<input id="npPrice" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="500" required></label>' +
-      '<label>Штук каждого вкуса<input id="npQty" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0"></label></div>' +
-      '<label>Вкусы — каждый с новой строки<textarea id="npVars" maxlength="1200" placeholder="Клубника банан&#10;Вишня кола&#10;Мята"></textarea></label>' +
+      '<label><span id="npQtyL">Штук каждого вкуса</span><input id="npQty" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0"></label></div>' +
+      '<label><span id="npVarsL">Вкусы — каждый с новой строки</span><textarea id="npVars" maxlength="1200" placeholder="Клубника банан&#10;Вишня кола&#10;Мята"></textarea></label>' +
+      '<label>Доставка этого товара, ₽ — 0 или пусто, если бесплатно<input id="npDl" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0"></label>' +
       '<label>Описание (необязательно) — например «Крепость: 20 мг»<input id="npSpec" maxlength="80"></label>' +
       '<p class="err" id="npErr"></p>' +
       '<button class="pbtn" type="submit">Добавить в список</button></form>';
     if (A.np.length) {
       html += '<h3 class="psec">Будут добавлены</h3>' + A.np.map(function (p, i) {
-        return '<div class="qrow"><span><b>' + esc(p[1]) + "</b> · " + rub(p[2]) + " · " + p[3].length + " вкус.</span>" +
+        return '<div class="qrow"><span><b>' + esc(p[1]) + "</b> · " + rub(p[2]) + " · " + p[3].length + " " + catLab(p[0]).one + "." + (p[6] ? " · 🚚 " + rub(p[6]) : "") + "</span>" +
           '<button data-npx="' + i + '">Убрать</button></div>';
       }).join("");
     }
     var custom = S.products.filter(function (p) { return p.custom; });
     html += '<h3 class="psec">Добавленные вручную</h3>' + (custom.length ? custom.map(function (p) {
       var del = A.dp[p.id];
-      return '<div class="qrow"' + (del ? ' style="opacity:.5"' : "") + "><span><b>" + esc(p.name) + "</b> · " + rub(p.price) + " · " + p.variants.length + " вкус.</span>" +
+      return '<div class="qrow"' + (del ? ' style="opacity:.5"' : "") + "><span><b>" + esc(p.name) + "</b> · " + rub(p.price) + " · " + p.variants.length + " " + vlab(p).one + ".</span>" +
         '<button data-dp="' + esc(p.id) + '">' + (del ? "Вернуть" : "Удалить") + "</button></div>";
     }).join("") : '<p class="muted small">Пока нет.</p>');
     // все товары: фото и новые вкусы
     var q = A.pq.trim().toLowerCase();
     var list = S.products.map(function (p, i) { return [p, i]; }).filter(function (x) { return !q || x[0].name.toLowerCase().indexOf(q) >= 0; });
-    html += '<h3 class="psec">Фото и вкусы</h3><p class="muted small">«📷 Фото» — панель закроется, бот попросит прислать фото в чат и сам поставит его в витрину. ' +
-      "«+ Вкус» — новый вкус к товару, уйдёт по кнопке «Сохранить».</p>" +
+    html += '<h3 class="psec">Фото, вкусы, цвета и доставка</h3><p class="muted small">«📷 Фото» — панель закроется, бот попросит прислать фото в чат и сам поставит его в витрину. ' +
+      "«+ Вкус» или «+ Цвет» — новый вариант товара. «🚚» — стоимость доставки этого товара. Всё уходит по кнопке «Сохранить».</p>" +
       '<input class="pq" id="pq" type="search" placeholder="Найти товар" value="' + esc(A.pq) + '">' +
       list.map(function (x) {
         var p = x[0], i = x[1];
-        var adds = A.nv.filter(function (r) { return r[0] === i; });
+        var adds = A.nv.filter(function (r) { return r[0] === i; }), vl = vlab(p);
+        var fee = A.dl[p.id] != null ? A.dl[p.id] : (p.dl || 0);
         var h = '<div class="prow"><img src="' + esc(p.image || "logo.jpg") + '" alt="" loading="lazy"><div class="prow__t"><b>' + esc(p.name) + "</b><small>" +
-          p.variants.length + " вкус." + (adds.length ? " · +" + adds.map(function (r) { return esc(r[1]); }).join(", ") : "") + "</small></div>" +
-          '<button data-ph="' + esc(p.id) + '">📷 Фото</button><button data-nvo="' + i + '">+ Вкус</button></div>';
+          p.variants.length + " " + vl.one + "." + (adds.length ? " · +" + adds.map(function (r) { return esc(r[1]); }).join(", ") : "") +
+          " · 🚚 " + (fee ? rub(fee) : "бесплатно") + (A.dl[p.id] != null ? " ✎" : "") + "</small></div>" +
+          '<button data-ph="' + esc(p.id) + '">📷 Фото</button><button data-nvo="' + i + '">+ ' + vl.one.charAt(0).toUpperCase() + vl.one.slice(1) + "</button>" +
+          '<button data-dlo="' + i + '" aria-label="Доставка">🚚</button></div>';
         if (A.nvOpen === i) {
-          h += '<form class="nvform" data-nvf="' + i + '" autocomplete="off"><input name="n" maxlength="40" placeholder="Новый вкус" required>' +
+          h += '<form class="nvform" data-nvf="' + i + '" autocomplete="off"><input name="n" maxlength="40" placeholder="Новый ' + vl.one + '" required>' +
             '<input name="q" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="шт"><button class="pbtn" type="submit">Добавить</button></form>';
+        }
+        if (A.dlOpen === i) {
+          h += '<form class="nvform" data-dlf="' + esc(p.id) + '" autocomplete="off"><input name="f" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="' + (fee || "") +
+            '" placeholder="Доставка, ₽ (0 — бесплатно)"><button class="pbtn" type="submit">Готово</button></form>';
         }
         return h;
       }).join("");
@@ -292,7 +323,8 @@
     if (err) { $("npErr").textContent = err; U.haptic("notify", "error"); return; }
     if (!vars.length) vars = ["Стандарт"];
     vars = vars.slice(0, 40).map(function (v) { return v.slice(0, 40); });
-    A.np.push([$("npCat").value, name.slice(0, 40), price, vars, qty, $("npSpec").value.trim().slice(0, 80)]);
+    var fee = Math.max(0, Math.min(5000, parseInt($("npDl").value, 10) || 0));
+    A.np.push([$("npCat").value, name.slice(0, 40), price, vars, qty, $("npSpec").value.trim().slice(0, 80), fee]);
     U.haptic("notify", "success");
     adminRender();
     window.JToast("Добавлено в список — нажми «Сохранить»");
@@ -413,9 +445,17 @@
         if (!nm) { U.haptic("notify", "error"); return; }
         var exists = S.products[pi].variants.some(function (v) { return v.name.toLowerCase() === nm.toLowerCase(); }) ||
           A.nv.some(function (r) { return r[0] === pi && r[1].toLowerCase() === nm.toLowerCase(); });
-        if (exists) { window.JToast("Такой вкус уже есть"); return; }
+        var one = vlab(S.products[pi]).one;
+        if (exists) { window.JToast("Такой " + one + " уже есть"); return; }
         A.nv.push([pi, nm, qn]); A.nvOpen = null; U.haptic("notify", "success"); adminRender();
-        window.JToast("Вкус добавлен в список — нажми «Сохранить»");
+        window.JToast(one.charAt(0).toUpperCase() + one.slice(1) + " добавлен в список — нажми «Сохранить»");
+      }
+      if (e.target.dataset && e.target.dataset.dlf != null) {
+        var pid = e.target.dataset.dlf, pr0 = S.byId[pid];
+        var fv = Math.max(0, Math.min(5000, parseInt(e.target.f.value, 10) || 0));
+        if (pr0 && fv === (pr0.dl || 0)) delete A.dl[pid]; else A.dl[pid] = fv;
+        A.dlOpen = null; U.haptic("notify", "success"); adminRender();
+        window.JToast(fv ? "Доставка " + rub(fv) + " — нажми «Сохранить»" : "Доставка бесплатно — нажми «Сохранить»");
       }
       if (e.target.id === "ncForm") {
         var n = $("ncName").value.trim();
@@ -427,6 +467,10 @@
       if (openLink(e)) return;
       var phb = e.target.closest("[data-ph]");
       if (phb) { A.ph = phb.dataset.ph; adminSave(); return; }
+      var dlo = e.target.closest("[data-dlo]");
+      if (dlo) { var di = +dlo.dataset.dlo; A.dlOpen = A.dlOpen === di ? null : di; A.nvOpen = null; adminRender(); var fi = root.querySelector("[data-dlf] input"); if (fi) fi.focus(); return; }
+      var pgb = e.target.closest("[data-pg]");
+      if (pgb) { pageTo(+pgb.dataset.pg); return; }
       var nvo = e.target.closest("[data-nvo]");
       if (nvo) { var ii = +nvo.dataset.nvo; A.nvOpen = A.nvOpen === ii ? null : ii; adminRender(); var f = root.querySelector('[data-nvf="' + ii + '"] input'); if (f) f.focus(); return; }
       if (e.target.closest("[data-tr]")) { A.tr = A.tr ? 0 : 1; U.haptic("impact", A.tr ? "heavy" : "light"); adminRender(); return; }
@@ -468,6 +512,13 @@
     });
     root.addEventListener("change", function (e) {
       var s = e.target;
+      if (s.id === "npCat") {
+        var cl = catLab(s.value), many = cl.many;
+        $("npVarsL").textContent = many + " — каждый с новой строки";
+        $("npQtyL").textContent = "Штук каждого " + (cl.one === "цвет" ? "цвета" : cl.one === "вкус" ? "вкуса" : "варианта");
+        $("npVars").placeholder = CAT_PH[s.value] || "Клубника банан\nВишня кола\nМята";
+        return;
+      }
       if (s.dataset.os) {
         var r = (D.o || []).filter(function (x) { return x[0] === +s.dataset.os; })[0];
         if (r && s.value === r[1]) delete A.os[s.dataset.os]; else A.os[s.dataset.os] = s.value;
@@ -539,7 +590,7 @@
       "<div><span>Продал на</span><span><b>" + rub(row[3]) + "</b></span></div></div></section>";
 
     var my = D.my || [];
-    html += '<h3 class="psec">Мои заказы</h3>' + (my.length ? my.map(function (r) {
+    html += '<h3 class="psec">Мои заказы</h3>' + (D.mc ? '<p class="muted small">Показаны ' + my.length + " из " + D.mc + " — остальные откроются, когда эти закроешь.</p>" : "") + (my.length ? my.map(function (r) {
       var id = r[0], st = r[1], bonus = r[4] * rate[0];
       var act = K.dn[id] ? "dn" : K.go[id] ? "go" : K.rl[id] ? "rl" : K.cx[id] ? "cx" : "";
       return '<article class="ocard' + (act ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[8]) +
@@ -558,7 +609,7 @@
     }).join("") : '<p class="empty">Сейчас у тебя нет заказов.</p>');
 
     var av = D.av || [];
-    html += '<h3 class="psec">Свободные заказы</h3>' + (av.length ? av.map(function (r) {
+    html += '<h3 class="psec">Свободные заказы</h3>' + pager(D.pg, "свободные заказы") + (av.length ? av.map(function (r) {
       var id = r[0], taken = !!K.tk[id] && !K.cx[id];
       return '<article class="ocard' + (taken ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[4]) + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[3]) + gis(r[3]) + "</div>" +

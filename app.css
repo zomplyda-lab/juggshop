@@ -761,3 +761,15 @@ html[data-theme="ghetto"] .sec{justify-self:start;margin:22px 0 4px;padding:9px 
 .nvform{display:grid;grid-template-columns:1fr 64px auto;gap:8px;padding:8px 0 12px}
 .nvform input{height:40px;padding:0 10px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--black);color:var(--text);font:inherit}
 .nvform .pbtn{height:40px;padding:0 12px}
+
+/* v29: листание заказов, товары в маршруте, старт и пачки */
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--plate);border:1px solid var(--line);font-size:13px}
+.pager span{flex:1 1 100%}
+.pager button{flex:1;height:38px;border-radius:10px;background:var(--plate-2);border:1px solid var(--line);color:var(--text);font-weight:700;font-size:13px}
+.rt__items{margin:6px 0 2px;padding:7px 9px;border-radius:9px;background:var(--plate-2);font-size:13px;line-height:1.35}
+.rtpop__items{margin-top:4px;font-size:12px}
+.rt__batch{margin:0 0 10px}
+.rt__tgl{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px;font-weight:600}
+.rt__tgl input{width:18px;height:18px;accent-color:var(--text)}
+.rt__start{align-items:center}
+.rt__chg{margin-left:auto;flex:none;height:34px;padding:0 12px;border-radius:9px;background:var(--plate-2);border:1px solid var(--line);color:var(--text);font-weight:700;font-size:12px}

@@ -152,7 +152,10 @@
     var n = 0, t = 0, pct = discPct();
     cartLines().forEach(function (l) { n += l.it.qty; t += l.sum; });
     var d = pct ? Math.round(t * pct / 100) : 0;   // так же считает бот
-    return { n: n, t: t - d, sub: t, disc: d, pct: pct };
+    // доставка за заказ — самая большая из указанных у товаров в корзине
+    var fee = 0;
+    cartLines().forEach(function (l) { var p = S.byId[l.it.pid]; if (p && p.dl > fee) fee = p.dl; });
+    return { n: n, t: t - d + fee, sub: t + fee, disc: d, pct: pct, fee: fee };
   }
   function discRow(t, cls) {
     return t.disc ? '<div class="' + cls + ' discrow"><span>🖤 Скидка «Гетто ЧБ» −' + t.pct + "%</span><span>−" + rub(t.disc) + "</span></div>" : "";
@@ -347,8 +350,9 @@
     $("pCat").textContent = cat ? cat.title : "";
     $("pName").textContent = p.name;
     $("pPrice").textContent = priceLabel(p);
-    $("pPack").textContent = (p.pack ? "пачка " + p.pack.qty + " шт — " + rub(p.pack.price) : "") +
-      (discPct() ? (p.pack ? " · " : "") + "🖤 твоя скидка −" + discPct() + "% посчитается в корзине" : "");
+    $("pPack").textContent = [p.pack ? "пачка " + p.pack.qty + " шт — " + rub(p.pack.price) : "",
+      p.dl ? "🚚 доставка " + rub(p.dl) : "",
+      discPct() ? "🖤 твоя скидка −" + discPct() + "% посчитается в корзине" : ""].filter(Boolean).join(" · ");
     $("pSpecs").innerHTML = (p.specs || []).map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("");
     $("pTiers").innerHTML = p.tiers ? '<div class="tiers">' + p.tiers.slice().sort(function (a, b) { return a[0] - b[0]; })
       .map(function (t) { return "<div><span>от " + t[0] + " шт</span><b>" + rub(t[1]) + " за шт</b></div>"; }).join("") + "</div>" : "";
@@ -435,7 +439,7 @@
         '</output><button data-ci="' + i + '" data-d="1" aria-label="Больше"' + (canPlus ? "" : " disabled") + ">+</button></div></div>";
     }).join("");
     var t = cartTotals();
-    $("cartTotal").innerHTML = '<div class="freeline"><span>🚚 Доставка</span><b>бесплатно</b></div>' + discRow(t, "freeline") +
+    $("cartTotal").innerHTML = '<div class="freeline"><span>🚚 Доставка</span><b>' + (t.fee ? rub(t.fee) : "бесплатно") + "</b></div>" + discRow(t, "freeline") +
       '<div class="total__row"><span class="muted">Итого, ' + t.n + " шт</span><b>" + (t.disc ? '<s class="oldsum">' + rub(t.sub) + "</s> " : "") +
       '<span class="chrome">' + rub(t.t) + "</span></b></div>";
   }
@@ -665,7 +669,10 @@
       return "<div><span>" + esc(l.p.name) + ", " + esc(l.v) + " × " + l.it.qty + "</span><span>" + rub(l.sum) + "</span></div>";
     }).join("");
     var t = cartTotals();
-    $("summary").innerHTML = html + '<div class="summary__free"><span>🚚 Доставка</span><span>0 ₽</span></div>' + discRow(t, "summary__free") +
+    var fr = document.querySelector(".free__t");
+    if (fr) fr.innerHTML = t.fee ? "<b>Доставка " + rub(t.fee) + "</b><span>Привезём по Златоусту. Курьер позвонит перед приездом.</span>"
+      : "<b>Доставка бесплатно</b><span>Привезём по Златоусту. Курьер позвонит перед приездом.</span>";
+    $("summary").innerHTML = html + '<div class="summary__free"><span>🚚 Доставка</span><span>' + (t.fee ? rub(t.fee) : "бесплатно") + "</span></div>" + discRow(t, "summary__free") +
       '<div class="sum"><span>Итого</span><span>' + rub(t.t) + "</span></div>";
     $("coErr").textContent = "";
     renderZonesNote();
@@ -890,7 +897,7 @@
     x.forEach(function (r) {
       if (!r || !r[0]) return;
       catalog.products.push({ id: r[0], cat: r[1], name: r[2], price: +r[3] || 0, image: r[6] || "logo.jpg",
-        specs: r[5] ? String(r[5]).split("\n").filter(Boolean) : [], variants_title: "Вкусы", custom: true,
+        specs: r[5] ? String(r[5]).split("\n").filter(Boolean) : [], variants_title: r[7] || (r[1] === "pods" ? "Цвета" : "Вкусы"), custom: true,
         variants: (r[4] || []).map(function (n) { return { name: n, stock: 0 }; }) });
     });
     // новые вкусы к товарам из каталога и фото, загруженные админом
@@ -899,6 +906,10 @@
       if (p && !p.custom) (r[1] || []).forEach(function (n) { p.variants.push({ name: n, stock: 0 }); });
     });
     ((data && data.im) || []).forEach(function (r) { var p = catalog.products[r[0]]; if (p && r[1]) p.image = r[1]; });
+    // стоимость доставки, которую админ указал у товара
+    var dl = {};
+    ((data && data.dl) || []).forEach(function (r) { dl[r[0]] = +r[1] || 0; });
+    catalog.products.forEach(function (p) { p.dl = dl[p.id] || 0; });
   }
 
   function boot(catalog, zones, data) {
