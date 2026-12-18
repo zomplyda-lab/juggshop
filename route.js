@@ -92,10 +92,21 @@
           if (p.custom) R.custom.forEach(function (c) { if (c.k === p.k) c.geo = g; });
           else if (R.edits[p.oid]) R.edits[p.oid].geo = g;
           if (!R.manual) sortByDistance();
-          persist(); draw();
+          persist(); softDraw();
         });
     });
-    return chain.then(function () { if (!R.manual) sortByDistance(); draw(); });
+    return chain.then(function () { if (!R.manual) sortByDistance(); if (pendingDraw) { clearTimeout(pendingDraw); pendingDraw = null; } softDraw(); });
+  }
+
+  var lastDraw = 0, pendingDraw = null;
+  function popupOpen() { return !!(map && map._popup && map.hasLayer(map._popup)); }
+  function softDraw() {
+    var wait = Math.max(0, 4000 - (Date.now() - lastDraw));
+    if (pendingDraw) return;
+    pendingDraw = setTimeout(function again() {
+      if (popupOpen()) { pendingDraw = setTimeout(again, 1500); return; }
+      pendingDraw = null; draw();
+    }, wait);
   }
 
   /* ── отрисовка ── */
@@ -132,6 +143,7 @@
     return out;
   }
   function draw() {
+    lastDraw = Date.now();
     var all = allPoints(), st0 = S0(), segs = segments(all);
     if (!segs) R.seg = 0;
     if (segs && R.seg >= segs.length) R.seg = segs.length - 1;
@@ -200,6 +212,15 @@
       map = L.map(el, { zoomControl: true, attributionControl: true });
       window.JMap.tiles(L).addTo(map);
       layer = L.layerGroup().addTo(map);
+      // Leaflet не пускает клики из всплывашки наружу — вешаем кнопку прямо на неё
+      map.on("popupopen", function (ev) {
+        var bt = ev.popup.getElement() && ev.popup.getElement().querySelector("[data-goto]");
+        if (bt) bt.addEventListener("click", function () {
+          map.closePopup();
+          var card = root.querySelector('[data-rk="' + bt.dataset.goto + '"]');
+          if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.classList.add("is-flash"); setTimeout(function () { card.classList.remove("is-flash"); }, 1400); }
+        });
+      });
       var bounds = [];
       if (from) {
         L.marker(from, { icon: L.divIcon({ className: "rtpin rtpin--home", html: "⌂", iconSize: [34, 34], iconAnchor: [17, 17] }) })
@@ -209,12 +230,10 @@
       list.forEach(function (p, i) {
         if (!p.geo) return;
         var m = L.marker(p.geo, { icon: L.divIcon({ className: "rtpin" + (p.custom ? " rtpin--own" : "") + (p.cancel ? " rtpin--off" : ""), html: String(a0 + i + 1), iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(layer);
-        var pop = '<div class="rtpop"><b>' + (a0 + i + 1) + ". " + esc(p.name || "Точка") + "</b>" + (p.user ? '<div class="rt__user">@' + esc(p.user) + "</div>" : "") +
-          "<div>" + esc(p.addr) + "</div>" + (p.oid ? '<div class="muted">№' + p.oid + " · " + rub(p.sum) + "</div>" : "") +
-          (p.items ? '<div class="rtpop__items">📦 ' + esc(p.items) + "</div>" : "") +
-          (p.custom ? "" : '<div class="rtpop__btns"><button data-pk="' + p.k + '" data-a="warn">📣 Предупредить</button>' +
-            (p.user ? '<button data-pk="' + p.k + '" data-a="chat">💬 Написать</button>' : "") + "</div>") + "</div>";
-        m.bindPopup(pop);
+        // короткая подпись: номер, имя, адрес; всё остальное — в карточке под картой
+        var pop = '<div class="rtpop"><b>' + (a0 + i + 1) + ". " + esc(p.name || "Точка") + '</b><div class="rtpop__a">' + esc(p.addr) + "</div>" +
+          '<button class="rtpop__go" data-goto="' + p.k + '">К точке в списке ↓</button></div>';
+        m.bindPopup(pop, { maxWidth: 230, minWidth: 180, autoPanPadding: [16, 16], closeButton: true, className: "rtpopw" });
         bounds.push(p.geo);
       });
       if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28] });
@@ -376,6 +395,13 @@
         return;
       }
       if (e.target.closest("#rtRestore")) { R.hidden = {}; persist(); draw(); return; }
+      var gt = e.target.closest("[data-goto]");
+      if (gt) {
+        if (map) map.closePopup();
+        var card = root.querySelector('[data-rk="' + gt.dataset.goto + '"]');
+        if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.classList.add("is-flash"); setTimeout(function () { card.classList.remove("is-flash"); }, 1400); }
+        return;
+      }
       if (e.target.closest("#rtStart")) { startSheet(); return; }
       var sg = e.target.closest("[data-seg]");
       if (sg) { R.seg = +sg.dataset.seg; persist(); draw(); haptic("select"); window.scrollTo(0, root.offsetTop); return; }

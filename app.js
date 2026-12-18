@@ -132,7 +132,7 @@
     return v.stock == null ? 0 : v.stock;
   }
   function stockOf(pid, vi) { return Math.max(0, rawStock(pid, vi)); }
-  function avail(pid, vi) { return rawStock(pid, vi) > 0; }
+  function avail(pid, vi) { return !(S.byId[pid] && S.byId[pid].hidden) && rawStock(pid, vi) > 0; }
   function availList(p) {
     var out = [];
     for (var i = 0; i < p.variants.length; i++) if (avail(p.id, i)) out.push(i);
@@ -910,6 +910,8 @@
     var dl = {};
     ((data && data.dl) || []).forEach(function (r) { dl[r[0]] = +r[1] || 0; });
     catalog.products.forEach(function (p) { p.dl = dl[p.id] || 0; });
+    // позиции, которые админ удалил из витрины
+    ((data && data.hp) || []).forEach(function (i) { if (catalog.products[i]) catalog.products[i].hidden = true; });
   }
 
   function boot(catalog, zones, data) {

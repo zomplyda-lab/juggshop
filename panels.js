@@ -79,11 +79,11 @@
   }
   function catLab(cat) { return vlab({ cat: cat, variants_title: cat === "pods" ? "Цвета" : cat === "parts" ? "Варианты" : "Вкусы" }); }
   var CAT_PH = { pods: "Чёрный\nСеребристый\nГрадиент синий", parts: "0.6 Ом\n0.8 Ом\n1.0 Ом" };
-  var A = { pz: null, tr: 0, dl: {}, dlOpen: null, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
+  var A = { pz: null, tr: 0, dl: {}, dlOpen: null, up: {}, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
 
   function adminChanges() {
     return Object.keys(A.st).length + Object.keys(A.os).length + Object.keys(A.oc).length + Object.keys(A.rc).length +
-      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0) + Object.keys(A.dl).length;
+      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0) + Object.keys(A.dl).length + Object.keys(A.up).length;
   }
   function pzOrig() { var p = D.tp || []; return [p[0] || "", p[1] || "", p[2] || ""]; }
   function pzChanged() { if (!A.pz) return false; var o = pzOrig(); return A.pz.some(function (x, i) { return x.trim() !== o[i]; }); }
@@ -106,6 +106,8 @@
     if (A.np.length) o.np = A.np;
     var dp = Object.keys(A.dp);
     if (dp.length) o.dp = dp;
+    var up = Object.keys(A.up);
+    if (up.length) o.up = up;
     if (A.nc.length) o.nc = A.nc;
     var ea = Object.keys(A.ea).map(function (k) { return A.ea[k]; });
     if (ea.length) o.ea = ea;
@@ -189,7 +191,7 @@
     S.cats.forEach(function (c) {
       var block = "";
       S.products.forEach(function (p, pi) {
-        if (p.cat !== c.id) return;
+        if (p.cat !== c.id || p.hidden) return;
         var rows = "", any = false, sum = 0;
         p.variants.forEach(function (v, vi) {
           var val = stockVal(pi, vi);
@@ -290,19 +292,21 @@
     }).join("") : '<p class="muted small">Пока нет.</p>');
     // все товары: фото и новые вкусы
     var q = A.pq.trim().toLowerCase();
-    var list = S.products.map(function (p, i) { return [p, i]; }).filter(function (x) { return !q || x[0].name.toLowerCase().indexOf(q) >= 0; });
-    html += '<h3 class="psec">Фото, вкусы, цвета и доставка</h3><p class="muted small">«📷 Фото» — панель закроется, бот попросит прислать фото в чат и сам поставит его в витрину. ' +
-      "«+ Вкус» или «+ Цвет» — новый вариант товара. «🚚» — стоимость доставки этого товара. Всё уходит по кнопке «Сохранить».</p>" +
+    var list = S.products.map(function (p, i) { return [p, i]; }).filter(function (x) { return !x[0].hidden && (!q || x[0].name.toLowerCase().indexOf(q) >= 0); });
+    html += '<h3 class="psec">Все позиции</h3><p class="muted small">«📷 Фото» — панель закроется, бот попросит прислать фото в чат и сам поставит его в витрину. ' +
+      "«+ Вкус» или «+ Цвет» — новый вариант товара. «🚚» — стоимость доставки. «🗑» — удалить позицию из витрины. Всё уходит по кнопке «Сохранить».</p>" +
       '<input class="pq" id="pq" type="search" placeholder="Найти товар" value="' + esc(A.pq) + '">' +
       list.map(function (x) {
         var p = x[0], i = x[1];
         var adds = A.nv.filter(function (r) { return r[0] === i; }), vl = vlab(p);
         var fee = A.dl[p.id] != null ? A.dl[p.id] : (p.dl || 0);
-        var h = '<div class="prow"><img src="' + esc(p.image || "logo.jpg") + '" alt="" loading="lazy"><div class="prow__t"><b>' + esc(p.name) + "</b><small>" +
+        var del = !!A.dp[p.id];
+        var h = '<div class="prow' + (del ? " is-del" : "") + '"><img src="' + esc(p.image || "logo.jpg") + '" alt="" loading="lazy"><div class="prow__t"><b>' + esc(p.name) + "</b><small>" +
           p.variants.length + " " + vl.one + "." + (adds.length ? " · +" + adds.map(function (r) { return esc(r[1]); }).join(", ") : "") +
           " · 🚚 " + (fee ? rub(fee) : "бесплатно") + (A.dl[p.id] != null ? " ✎" : "") + "</small></div>" +
+          '<div class="prow__b">' + (del ? '<span class="prow__note">Будет удалена после «Сохранить»</span><button data-dp="' + esc(p.id) + '">Вернуть</button>' :
           '<button data-ph="' + esc(p.id) + '">📷 Фото</button><button data-nvo="' + i + '">+ ' + vl.one.charAt(0).toUpperCase() + vl.one.slice(1) + "</button>" +
-          '<button data-dlo="' + i + '" aria-label="Доставка">🚚</button></div>';
+          '<button data-dlo="' + i + '" aria-label="Доставка">🚚</button><button class="is-danger" data-dp="' + esc(p.id) + '" aria-label="Удалить позицию">🗑</button>') + "</div></div>";
         if (A.nvOpen === i) {
           h += '<form class="nvform" data-nvf="' + i + '" autocomplete="off"><input name="n" maxlength="40" placeholder="Новый ' + vl.one + '" required>' +
             '<input name="q" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="шт"><button class="pbtn" type="submit">Добавить</button></form>';
@@ -313,6 +317,14 @@
         }
         return h;
       }).join("");
+    var gone = S.products.filter(function (p) { return p.hidden; });
+    if (gone.length) {
+      html += '<h3 class="psec">Удалённые из витрины</h3><p class="muted small">Их не видно покупателям. Остатки сохранены — можно вернуть.</p>' + gone.map(function (p) {
+        var back = !!A.up[p.id];
+        return '<div class="qrow"' + (back ? "" : ' style="opacity:.6"') + "><span><b>" + esc(p.name) + "</b>" + (back ? " · вернётся после «Сохранить»" : "") + "</span>" +
+          '<button data-up="' + esc(p.id) + '">' + (back ? "Не возвращать" : "Вернуть") + "</button></div>";
+      }).join("");
+    }
     return html;
   }
   function addProductFromForm() {
@@ -487,6 +499,8 @@
       if (npx) { A.np.splice(+npx.dataset.npx, 1); adminRender(); return; }
       var ncx = e.target.closest("[data-ncx]");
       if (ncx) { A.nc.splice(+ncx.dataset.ncx, 1); adminRender(); return; }
+      var upb = e.target.closest("[data-up]");
+      if (upb) { var upid = upb.dataset.up; if (A.up[upid]) delete A.up[upid]; else A.up[upid] = 1; U.haptic("select"); adminRender(); return; }
       var dpb = e.target.closest("[data-dp]");
       if (dpb) { var pid = dpb.dataset.dp; if (A.dp[pid]) delete A.dp[pid]; else A.dp[pid] = 1; U.haptic("select"); adminRender(); return; }
       var t = e.target.closest("[data-tab]");

@@ -73,6 +73,7 @@ STATE.setdefault("offset", 0)
 STATE.setdefault("theme_keys", {})
 STATE.setdefault("img", {})       # pid -> путь картинки в репозитории витрины (img/....jpg)
 STATE.setdefault("photo_fid", {}) # pid -> file_id фото в Telegram (для объявлений)
+STATE.setdefault("hp", [])        # товары из catalog.json, которые админ удалил из продажи (можно вернуть)
 STATE.setdefault("dl", {})        # pid -> стоимость доставки, ₽ (за заказ берётся самая большая из товаров в корзине)
 STATE.setdefault("xv", {})        # pid -> новые вкусы, добавленные к товарам из catalog.json
 ORDERS = load_json(ORDERS_PATH, {"next": 1001, "items": {}})
@@ -303,7 +304,7 @@ def variant_state(pid, vi):
     st = STOCK.get("%s:%d" % (pid, vi), {})
     stock = st.get("stock", base.get("stock"))
     stock = 0 if stock is None else int(stock)
-    return bool(st.get("off", False)), stock
+    return bool(st.get("off", False)) or pid in STATE.get("hp", []), stock
 
 
 def variant_available(pid, vi):
@@ -1059,6 +1060,9 @@ def build_payload(role, uid, trim=0):
     if EXTRA:
         d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or []),
                    STATE["img"].get(x["id"]) or "", x.get("variants_title") or vt_for(x["cat"])] for x in EXTRA]
+    hp = [IDX[pid] for pid in STATE["hp"] if pid in IDX]
+    if hp:
+        d["hp"] = hp
     dl = [[pid, fee] for pid, fee in STATE["dl"].items() if fee and pid in PRODUCTS]
     if dl:
         d["dl"] = dl
@@ -1931,6 +1935,15 @@ def handle_admin_batch(uid, d):
                 report.append("🧾 №%s: %s" % (o["id"], STATUS.get(o["status"])))
         except (Exception,):
             continue
+    # удаление позиций: добавленные вручную — насовсем, из основного каталога — убираем из продажи (можно вернуть)
+    for pid in [str(x) for x in (d.get("dp") or [])]:
+        if pid in PRODUCTS and not PRODUCTS[pid].get("custom") and pid not in STATE["hp"]:
+            STATE["hp"].append(pid)
+            report.append("🗑 Убрано из продажи: %s" % esc(PRODUCTS[pid]["name"]))
+    for pid in [str(x) for x in (d.get("up") or [])]:
+        if pid in STATE["hp"]:
+            STATE["hp"].remove(pid)
+            report.append("↩️ Снова в продаже: %s" % esc(PRODUCTS[pid]["name"] if pid in PRODUCTS else pid))
     removed = [str(pid) for pid in (d.get("dp") or []) if any(x["id"] == str(pid) for x in EXTRA)]
     if removed:
         EXTRA[:] = [x for x in EXTRA if x["id"] not in removed]
