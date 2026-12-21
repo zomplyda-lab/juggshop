@@ -79,11 +79,11 @@
   }
   function catLab(cat) { return vlab({ cat: cat, variants_title: cat === "pods" ? "Цвета" : cat === "parts" ? "Варианты" : "Вкусы" }); }
   var CAT_PH = { pods: "Чёрный\nСеребристый\nГрадиент синий", parts: "0.6 Ом\n0.8 Ом\n1.0 Ом" };
-  var A = { pz: null, tr: 0, dl: {}, dlOpen: null, up: {}, nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
+  var A = { pz: null, tr: 0, dl: {}, dlOpen: null, up: {}, pr: {}, prOpen: null, bc: "", nv: [], pq: "", nvOpen: null, gk: 0, ea: {}, nt: [], tab: "orders", st: {}, os: {}, oc: {}, rc: {}, np: [], dp: {}, nc: [], filter: "all", q: "", open: {} };
 
   function adminChanges() {
     return Object.keys(A.st).length + Object.keys(A.os).length + Object.keys(A.oc).length + Object.keys(A.rc).length +
-      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0) + Object.keys(A.dl).length + Object.keys(A.up).length;
+      A.np.length + Object.keys(A.dp).length + A.nc.length + Object.keys(A.ea).length + (A.gk ? 1 : 0) + A.nv.length + (pzChanged() ? 1 : 0) + (A.tr ? 1 : 0) + Object.keys(A.dl).length + Object.keys(A.up).length + Object.keys(A.pr).length;
   }
   function pzOrig() { var p = D.tp || []; return [p[0] || "", p[1] || "", p[2] || ""]; }
   function pzChanged() { if (!A.pz) return false; var o = pzOrig(); return A.pz.some(function (x, i) { return x.trim() !== o[i]; }); }
@@ -108,6 +108,7 @@
     if (dp.length) o.dp = dp;
     var up = Object.keys(A.up);
     if (up.length) o.up = up;
+    if (Object.keys(A.pr).length) o.pr = A.pr;
     if (A.nc.length) o.nc = A.nc;
     var ea = Object.keys(A.ea).map(function (k) { return A.ea[k]; });
     if (ea.length) o.ea = ea;
@@ -300,16 +301,26 @@
         var p = x[0], i = x[1];
         var adds = A.nv.filter(function (r) { return r[0] === i; }), vl = vlab(p);
         var fee = A.dl[p.id] != null ? A.dl[p.id] : (p.dl || 0);
-        var del = !!A.dp[p.id];
+        var del = !!A.dp[p.id], pe = A.pr[p.id], price = pe ? pe[0] : p.price;
         var h = '<div class="prow' + (del ? " is-del" : "") + '"><img src="' + esc(p.image || "logo.jpg") + '" alt="" loading="lazy"><div class="prow__t"><b>' + esc(p.name) + "</b><small>" +
-          p.variants.length + " " + vl.one + "." + (adds.length ? " · +" + adds.map(function (r) { return esc(r[1]); }).join(", ") : "") +
+          rub(price) + (pe ? " ✎" : "") + " · " + p.variants.length + " " + vl.one + "." + (adds.length ? " · +" + adds.map(function (r) { return esc(r[1]); }).join(", ") : "") +
           " · 🚚 " + (fee ? rub(fee) : "бесплатно") + (A.dl[p.id] != null ? " ✎" : "") + "</small></div>" +
           '<div class="prow__b">' + (del ? '<span class="prow__note">Будет удалена после «Сохранить»</span><button data-dp="' + esc(p.id) + '">Вернуть</button>' :
           '<button data-ph="' + esc(p.id) + '">📷 Фото</button><button data-nvo="' + i + '">+ ' + vl.one.charAt(0).toUpperCase() + vl.one.slice(1) + "</button>" +
-          '<button data-dlo="' + i + '" aria-label="Доставка">🚚</button><button class="is-danger" data-dp="' + esc(p.id) + '" aria-label="Удалить позицию">🗑</button>') + "</div></div>";
+          '<button data-pro="' + i + '" aria-label="Цена">₽</button><button data-dlo="' + i + '" aria-label="Доставка">🚚</button>' +
+          '<button class="is-danger" data-dp="' + esc(p.id) + '" aria-label="Удалить позицию">🗑</button>') + "</div></div>";
         if (A.nvOpen === i) {
           h += '<form class="nvform" data-nvf="' + i + '" autocomplete="off"><input name="n" maxlength="40" placeholder="Новый ' + vl.one + '" required>' +
             '<input name="q" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="шт"><button class="pbtn" type="submit">Добавить</button></form>';
+        }
+        if (A.prOpen === i) {
+          var cur = pe || [p.price, p.pack ? p.pack.price : 0, p.tiers ? p.tiers.map(function (t) { return t[1]; }) : 0];
+          h += '<form class="prform" data-prf="' + esc(p.id) + '" autocomplete="off"><label>Цена за штуку, ₽<input name="p" inputmode="numeric" pattern="[0-9]*" maxlength="7" value="' + cur[0] + '" required></label>' +
+            (p.pack ? '<label>Цена пачки (' + p.pack.qty + " шт), ₽" + '<input name="pk" inputmode="numeric" pattern="[0-9]*" maxlength="7" value="' + (cur[1] || p.pack.price) + '"></label>' : "") +
+            (p.tiers ? p.tiers.map(function (t, k) {
+              return "<label>За штуку от " + t[0] + ' шт, ₽<input name="t' + k + '" inputmode="numeric" pattern="[0-9]*" maxlength="7" value="' + ((cur[2] && cur[2][k]) || t[1]) + '"></label>';
+            }).join("") : "") +
+            '<div class="prform__btns"><button class="pbtn" type="submit">Готово</button>' + (pe ? '<button class="pbtn pbtn--ghost" type="button" data-prx="' + esc(p.id) + '">Не менять</button>' : "") + "</div></form>";
         }
         if (A.dlOpen === i) {
           h += '<form class="nvform" data-dlf="' + esc(p.id) + '" autocomplete="off"><input name="f" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="' + (fee || "") +
@@ -431,12 +442,27 @@
         "Топ начнётся с нуля: все места и суммы в нём сбросятся. Покупки в профилях покупателей и тема «Гетто ЧБ» не пропадут. 1-го числа топ и так начинается заново.") + "</p>";
     return html;
   }
+  /* рассылка всем покупателям: текст уходит боту, бот показывает предпросмотр и ждёт подтверждения */
+  function adminBroadcast() {
+    var n = D.uc != null ? D.uc : null;
+    return '<p class="muted small">Сообщение придёт в бота всем' + (n != null ? " — <b>" + n + "</b> чел." : "") +
+      " Сначала бот пришлёт тебе предпросмотр: там можно добавить фото, отправить всем или отменить. Без подтверждения никто ничего не получит.</p>" +
+      '<div class="pform"><label>Текст рассылки<textarea id="bcText" maxlength="3500" rows="7" placeholder="Например: Завезли новые жижи 🔥 Заказывай в витрине — доставка сегодня">' + esc(A.bc) + "</textarea></label>" +
+      '<p class="muted small" id="bcLen">' + A.bc.length + " / 3500</p>" +
+      '<button class="pbtn" id="bcSend" type="button">Показать предпросмотр в боте</button></div>';
+  }
+  function bcSend() {
+    var t = (A.bc || "").trim();
+    if (t.length < 2) { window.JToast("Напиши текст рассылки"); return; }
+    if (adminChanges()) { window.JToast("Сначала сохрани другие изменения — потом рассылка"); U.haptic("notify", "error"); return; }
+    send({ a: "adm", cv: S.catalogVersion, bc: t }, "Бот пришлёт предпросмотр");
+  }
   function adminRoute() { return '<div id="rtRoot" class="rt"></div>'; }
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>Админка</h1><p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      oldBot() + tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
-      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
+      oldBot() + tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
+      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
     var at = root.querySelector('.ptabs [aria-selected="true"]');
@@ -462,6 +488,19 @@
         A.nv.push([pi, nm, qn]); A.nvOpen = null; U.haptic("notify", "success"); adminRender();
         window.JToast(one.charAt(0).toUpperCase() + one.slice(1) + " добавлен в список — нажми «Сохранить»");
       }
+      if (e.target.dataset && e.target.dataset.prf != null) {
+        var ppid = e.target.dataset.prf, pp = S.byId[ppid], f = e.target;
+        var nv = parseInt(f.p.value, 10);
+        if (!(nv > 0)) { window.JToast("Впиши цену больше нуля"); return; }
+        var row = [nv, 0, 0];
+        if (pp.pack && f.pk) row[1] = parseInt(f.pk.value, 10) || pp.pack.price;
+        if (pp.tiers) row[2] = pp.tiers.map(function (t, k) { return parseInt(f["t" + k].value, 10) || t[1]; });
+        var same = nv === pp.price && (!pp.pack || row[1] === pp.pack.price) &&
+          (!pp.tiers || pp.tiers.every(function (t, k) { return row[2][k] === t[1]; }));
+        if (same) delete A.pr[ppid]; else A.pr[ppid] = row;
+        A.prOpen = null; U.haptic("notify", "success"); adminRender();
+        window.JToast(same ? "Цена без изменений" : "Новая цена " + rub(nv) + " — нажми «Сохранить»");
+      }
       if (e.target.dataset && e.target.dataset.dlf != null) {
         var pid = e.target.dataset.dlf, pr0 = S.byId[pid];
         var fv = Math.max(0, Math.min(5000, parseInt(e.target.f.value, 10) || 0));
@@ -479,6 +518,11 @@
       if (openLink(e)) return;
       var phb = e.target.closest("[data-ph]");
       if (phb) { A.ph = phb.dataset.ph; adminSave(); return; }
+      var pro = e.target.closest("[data-pro]");
+      if (pro) { var pri = +pro.dataset.pro; A.prOpen = A.prOpen === pri ? null : pri; A.dlOpen = null; A.nvOpen = null; adminRender(); var pin = root.querySelector("[data-prf] input"); if (pin) { pin.focus(); pin.select(); } return; }
+      var prx = e.target.closest("[data-prx]");
+      if (prx) { delete A.pr[prx.dataset.prx]; A.prOpen = null; adminRender(); return; }
+      if (e.target.closest("#bcSend")) { bcSend(); return; }
       var dlo = e.target.closest("[data-dlo]");
       if (dlo) { var di = +dlo.dataset.dlo; A.dlOpen = A.dlOpen === di ? null : di; A.nvOpen = null; adminRender(); var fi = root.querySelector("[data-dlf] input"); if (fi) fi.focus(); return; }
       var pgb = e.target.closest("[data-pg]");
@@ -549,6 +593,7 @@
     });
     root.addEventListener("input", function (e) {
       if (e.target.id === "stQ") { A.q = e.target.value; A.focusQ = true; adminRender(); }
+      if (e.target.id === "bcText") { A.bc = e.target.value; var bl = $("bcLen"); if (bl) bl.textContent = A.bc.length + " / 3500"; }
       if (e.target.dataset && e.target.dataset.pz != null) {
         if (!A.pz) A.pz = pzOrig();
         A.pz[+e.target.dataset.pz] = e.target.value; adminSync();

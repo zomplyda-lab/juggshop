@@ -910,6 +910,14 @@
     var dl = {};
     ((data && data.dl) || []).forEach(function (r) { dl[r[0]] = +r[1] || 0; });
     catalog.products.forEach(function (p) { p.dl = dl[p.id] || 0; });
+    // цены, которые админ поменял в панели
+    ((data && data.pr) || []).forEach(function (r) {
+      var p = catalog.products.filter(function (x) { return x.id === r[0]; })[0];
+      if (!p) return;
+      if (r[1]) p.price = +r[1];
+      if (r[2] && p.pack) p.pack.price = +r[2];
+      if (r[3] && p.tiers && r[3].length === p.tiers.length) p.tiers = p.tiers.map(function (t, i) { return [t[0], +r[3][i]]; });
+    });
     // позиции, которые админ удалил из витрины
     ((data && data.hp) || []).forEach(function (i) { if (catalog.products[i]) catalog.products[i].hidden = true; });
   }

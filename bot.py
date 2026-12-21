@@ -73,6 +73,8 @@ STATE.setdefault("offset", 0)
 STATE.setdefault("theme_keys", {})
 STATE.setdefault("img", {})       # pid -> путь картинки в репозитории витрины (img/....jpg)
 STATE.setdefault("photo_fid", {}) # pid -> file_id фото в Telegram (для объявлений)
+STATE.setdefault("pr", {})        # pid -> {"p": цена за шт, "pk": цена пачки, "t": [цены ступеней]} — правки цен из админки
+STATE.setdefault("bc", {})        # admin uid -> черновик рассылки {"text", "photo"}
 STATE.setdefault("hp", [])        # товары из catalog.json, которые админ удалил из продажи (можно вернуть)
 STATE.setdefault("dl", {})        # pid -> стоимость доставки, ₽ (за заказ берётся самая большая из товаров в корзине)
 STATE.setdefault("xv", {})        # pid -> новые вкусы, добавленные к товарам из catalog.json
@@ -106,6 +108,19 @@ def vt_one(p):
     return VT_ONE.get(p.get("variants_title") or vt_for(p.get("cat")), "вариант")
 
 
+def apply_price(p):
+    """Цены, которые админ поменял в панели, поверх catalog.json."""
+    o = STATE.get("pr", {}).get(p["id"])
+    if not o:
+        return
+    if o.get("p"):
+        p["price"] = int(o["p"])
+    if o.get("pk") and p.get("pack"):
+        p["pack"] = dict(p["pack"], price=int(o["pk"]))
+    if o.get("t") and p.get("tiers") and len(o["t"]) == len(p["tiers"]):
+        p["tiers"] = [[t[0], int(v)] for t, v in zip(p["tiers"], o["t"])]
+
+
 def load_catalog():
     global CATALOG, PRODUCTS, CATS, IDX
     for x in EXTRA:   # раньше всем новым товарам писалось «Вкусы» — у подов это цвета
@@ -121,6 +136,8 @@ def load_catalog():
             continue
         for n in STATE.get("xv", {}).get(p["id"], []):
             p["variants"].append({"name": n, "stock": 0})
+    for p in CATALOG["products"]:
+        apply_price(p)
     PRODUCTS = {p["id"]: p for p in CATALOG["products"]}
     CATS = {c["id"]: c for c in CATALOG["categories"]}
     IDX = {p["id"]: i for i, p in enumerate(CATALOG["products"])}
@@ -1060,6 +1077,9 @@ def build_payload(role, uid, trim=0):
     if EXTRA:
         d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or []),
                    STATE["img"].get(x["id"]) or "", x.get("variants_title") or vt_for(x["cat"])] for x in EXTRA]
+    pr = [[pid, o.get("p") or 0, o.get("pk") or 0, o.get("t") or 0] for pid, o in STATE["pr"].items() if pid in PRODUCTS]
+    if pr:
+        d["pr"] = pr
     hp = [IDX[pid] for pid in STATE["hp"] if pid in IDX]
     if hp:
         d["hp"] = hp
@@ -1083,6 +1103,7 @@ def build_payload(role, uid, trim=0):
         off = page_off(uid, "a", len(act), keep)
         d["o"] = [order_row_admin(o) for o in act[off:off + keep]]
         d["oc"] = len(act)
+        d["uc"] = len(bc_targets(uid))
         if off or len(d["o"]) < len(act):
             d["pg"] = [off, len(act), len(d["o"])]
         cr = []
@@ -1580,6 +1601,28 @@ def handle_callback(cq):
         return
 
     # ── фото и объявления о новинках ──
+    if data[:3] in ("Bs:", "Bf:", "Bx:"):
+        if not is_admin:
+            return toast(cq["id"], "Нет доступа")
+        msg = cq.get("message") or {}
+        if msg.get("message_id"):
+            safe("editMessageReplyMarkup", {"chat_id": uid, "message_id": msg["message_id"], "reply_markup": {"inline_keyboard": []}})
+        if data == "Bx:":
+            STATE["bc"].pop(str(uid), None)
+            u.pop("await_bc_photo", None)
+            persist()
+            return toast(cq["id"], "Рассылка отменена")
+        if data == "Bf:":
+            if str(uid) not in STATE["bc"]:
+                return toast(cq["id"], "Черновик уже отправлен или отменён", True)
+            u["await_bc_photo"] = True
+            persist()
+            safe("sendMessage", {"chat_id": uid, "text": "🖼 Пришли фото для рассылки одним сообщением."})
+            return toast(cq["id"])
+        if bc_run(uid):
+            return toast(cq["id"], "Рассылка пошла 📣")
+        return toast(cq["id"], "Черновик уже отправлен или отменён", True)
+
     if data[:3] in ("Ap:", "An:", "Ax:"):
         if not is_admin:
             return toast(cq["id"], "Нет доступа")
@@ -1874,7 +1917,31 @@ def handle_webapp_order(m, u, uid, d):
 def handle_admin_batch(uid, d):
     if uid not in admins():
         return send_keyboard(uid, "Нет доступа к админке.")
+    if isinstance(d.get("bc"), str) and d["bc"].strip():
+        STATE["bc"][str(uid)] = {"text": d["bc"].strip()[:3500], "photo": None}
+        persist()
+        return bc_preview(uid)
     report = []
+    for pid, row in list((d.get("pr") or {}).items())[:200]:
+        p = PRODUCTS.get(pid)
+        if not p or not isinstance(row, list):
+            continue
+        try:
+            np_ = max(1, min(int(row[0]), 1000000))
+            pk = max(1, min(int(row[1]), 1000000)) if len(row) > 1 and row[1] and p.get("pack") else 0
+            tl = [max(1, min(int(x), 1000000)) for x in row[2]] if len(row) > 2 and row[2] and p.get("tiers") else 0
+        except (Exception,):
+            continue
+        old = p["price"]
+        o = {"p": np_}
+        if pk:
+            o["pk"] = pk
+        if tl and len(tl) == len(p["tiers"]):
+            o["t"] = tl
+        STATE["pr"][pid] = o
+        apply_price(p)
+        report.append("💰 %s: %s%s" % (esc(p["name"]), (rub(old) + " → ") if old != np_ else "", rub(np_)) +
+                      ((" · пачка %s" % rub(pk)) if pk else "") + ((" · от кол-ва: " + ", ".join(rub(x) for x in tl)) if tl else ""))
     stock_rows = d.get("s") or []
     if stock_rows:
         if d.get("cv") != catalog_version():
@@ -2233,6 +2300,58 @@ def announce_product(pid, skip=None):
     threading.Thread(target=run, daemon=True).start()
 
 
+def bc_targets(skip=None):
+    return [int(k) for k in list(STATE["users"].keys()) if str(k).lstrip("-").isdigit() and int(k) != skip]
+
+
+def bc_kb():
+    return {"inline_keyboard": [[{"text": "✅ Отправить всем", "callback_data": "Bs:"}],
+                                [{"text": "🖼 Добавить фото", "callback_data": "Bf:"}, {"text": "✖ Отмена", "callback_data": "Bx:"}]]}
+
+
+def bc_send(chat, b, kb=None):
+    """Сообщение рассылки как его увидит покупатель (без HTML — текст уходит как написан)."""
+    txt = b["text"]
+    if b.get("photo"):
+        if len(txt) <= 1000:
+            return safe("sendPhoto", {"chat_id": chat, "photo": b["photo"], "caption": txt, "reply_markup": kb})
+        safe("sendPhoto", {"chat_id": chat, "photo": b["photo"]})
+    return safe("sendMessage", {"chat_id": chat, "text": txt, "reply_markup": kb, "disable_web_page_preview": False})
+
+
+def bc_preview(uid):
+    b = STATE["bc"].get(str(uid))
+    if not b:
+        return send_keyboard(uid, "Черновика рассылки нет — напиши текст в админке → «📣 Рассылка».")
+    n = len(bc_targets(uid))
+    safe("sendMessage", {"chat_id": uid, "parse_mode": "HTML",
+                         "text": "📣 <b>Предпросмотр рассылки</b> — так сообщение увидят <b>%d</b> чел. Проверь и подтверди:" % n})
+    bc_send(uid, b, bc_kb())
+
+
+def bc_run(uid):
+    b = STATE["bc"].pop(str(uid), None)
+    persist()
+    if not b:
+        return False
+    targets = bc_targets(uid)
+
+    def run():
+        ok = 0
+        for t in targets:
+            ok += 1 if bc_send(t, b) else 0
+            time.sleep(0.05)
+        STATE.setdefault("bc_log", []).append({"ts": time.time(), "by": uid, "n": len(targets), "ok": ok, "text": b["text"][:200]})
+        STATE["bc_log"] = STATE["bc_log"][-30:]
+        persist()
+        for a in admins():
+            safe("sendMessage", {"chat_id": a, "parse_mode": "HTML",
+                                 "text": "📣 Рассылку получили <b>%d</b> из %d. Остальные, скорее всего, остановили бота." % (ok, len(targets))
+                                 if ok < len(targets) else "📣 Рассылку получили все — <b>%d</b> чел." % ok})
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+
 CUSTOMER_CANCELABLE = ("new", "accepted", "ready", "taken")
 
 
@@ -2358,6 +2477,11 @@ def handle_message(m):
         welcome(uid)
         persist()
         return
+    if m.get("photo") and u.get("await_bc_photo") and uid in admins() and str(uid) in STATE["bc"]:
+        u.pop("await_bc_photo", None)
+        STATE["bc"][str(uid)]["photo"] = m["photo"][-1]["file_id"]
+        persist()
+        return bc_preview(uid)
     if m.get("photo") and u.get("await_photo") and uid in admins():
         return handle_product_photo(uid, m)
     km = KEY_RE.match(text)

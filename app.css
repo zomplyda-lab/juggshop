@@ -791,3 +791,12 @@ html[data-theme="ghetto"] .sec{justify-self:start;margin:22px 0 4px;padding:9px 
 .prow.is-del{opacity:.55}
 .prow__note{flex:1;font-size:12px;color:var(--muted)}
 .prow.is-del .prow__b button{flex:0 0 auto;padding:0 14px}
+
+/* v31: правка цены, рассылка */
+.prform{display:grid;gap:8px;margin:2px 0 10px 52px;padding:12px;border-radius:12px;background:var(--plate);border:1px solid var(--line)}
+.prform label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.prform input{height:40px;padding:0 12px;border-radius:9px;background:var(--plate-2);border:1px solid var(--line);color:var(--text);font-size:16px;font-weight:700}
+.prform__btns{display:flex;gap:8px}
+.prform__btns .pbtn{flex:1}
+.prow__b button[data-pro]{flex:0 0 44px;font-weight:800}
+#bcText{min-height:150px;resize:vertical}
