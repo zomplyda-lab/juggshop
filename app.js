@@ -3,7 +3,8 @@
   "use strict";
 
   var tg = window.Telegram && window.Telegram.WebApp;
-  var inTg = !!(tg && tg.platform && tg.platform !== "unknown");
+  // внутри Telegram: клиент назвал платформу или встроил свой мост (часть клиентов платформу не передаёт)
+  var inTg = !!(tg && ((tg.platform && tg.platform !== "unknown") || window.TelegramWebviewProxy));
   var $ = function (id) { return document.getElementById(id); };
   var params = new URLSearchParams(location.search);
   var MODE = params.get("m") || "c";
@@ -41,8 +42,14 @@
   /* ───── хранилище ───── */
   var useCloud = inTg && tg.CloudStorage && ver("6.9");
   function storeGet(key, cb) {
-    if (useCloud) { try { tg.CloudStorage.getItem(key, function (err, v) { cb(err ? null : v); }); return; } catch (e) {} }
-    try { cb(localStorage.getItem(key)); } catch (e) { cb(null); }
+    var fired = false;
+    function once(v) { if (!fired) { fired = true; cb(v); } }
+    function local() { var v = null; try { v = localStorage.getItem(key); } catch (e) {} once(v); }
+    if (useCloud) {
+      // облако Telegram на плохой связи может не ответить — тогда берём копию из телефона, а не висим
+      try { tg.CloudStorage.getItem(key, function (err, v) { if (err) local(); else once(v); }); setTimeout(local, 1200); return; } catch (e) {}
+    }
+    local();
   }
   function storeSet(key, val) {
     if (useCloud) { try { tg.CloudStorage.setItem(key, val); } catch (e) {} }
@@ -700,7 +707,7 @@
     };
     if (S.addr.geo) payload.geo = [+S.addr.geo[0].toFixed(6), +S.addr.geo[1].toFixed(6)];
     var data = JSON.stringify(payload);
-    if (!inTg) return fail("Открой витрину в Telegram, чтобы оформить заказ.");
+    if (!inTg) return fail("Витрина открыта в обычном браузере — отсюда заказ не уйдёт. Зайди в чат с ботом в Telegram и нажми «🛍 Витрина» внизу.");
     if (tg.initDataUnsafe && tg.initDataUnsafe.query_id) return fail("Чтобы оформить заказ, открой витрину кнопкой «🛍 Витрина» внизу чата с ботом. Корзина сохранится.");
     if (data.length > 4000) return fail("Слишком большой заказ для одной отправки. Раздели его на два.");
     storeSet("jugg_phone", phone);
