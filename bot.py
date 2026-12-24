@@ -4,6 +4,8 @@ JUUG SHOP — Telegram-бот магазина + данные для Mini App (�
 Чистый Python 3.8+, без сторонних библиотек.  Запуск: python bot.py  (или start.bat)
 """
 import base64
+import hashlib
+import hmac
 import html
 import json
 import math
@@ -21,6 +23,7 @@ import urllib.request
 import uuid
 import zlib
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(BASE, "data")
@@ -252,7 +255,23 @@ def api(method, params=None, files=None, timeout=40):
     return res["result"]
 
 
-_LAST_ERR = {"nm": False}
+class _Err(threading.local):
+    """Последняя ошибка Telegram — своя у каждого потока (рассылка не путает ошибки с основным циклом)."""
+    def __init__(self):
+        self.d = {"nm": False, "e": ""}
+
+    def __getitem__(self, k):
+        return self.d[k]
+
+    def __setitem__(self, k, v):
+        self.d[k] = v
+
+    def get(self, k, default=None):
+        return self.d.get(k, default)
+
+
+_LAST_ERR = _Err()
+LOCK = threading.RLock()     # заказы меняет либо основной цикл, либо кабинет курьера — по очереди
 
 
 def safe(method, params=None, files=None):
@@ -1068,6 +1087,24 @@ def customer_profile(uid, keep=8):
             "h": [[o["id"], o["date"], items_count(o), int(o["total"]), o["status"], items_short(o, 60)] for o in mine[-keep:][::-1]]}
 
 
+# ── прямая связь кабинета с ботом: Telegram.sendData всегда закрывает окно, а так оно остаётся открытым ──
+API_URL = (CONFIG.get("api_url") or "").strip().rstrip("/")
+API_PORT = int(CONFIG.get("api_port", 8099))
+
+
+def api_sign(uid, exp):
+    mac = hmac.new(TOKEN.encode(), ("cabinet:%d:%d" % (int(uid), int(exp))).encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac[:18]).decode()
+
+
+def api_access(uid):
+    """[адрес, uid, срок, подпись] — пропуск курьера на 36 часов; без настроенного адреса — ничего."""
+    if not API_URL:
+        return None
+    exp = (int(time.time()) // 3600 + 36) * 3600
+    return [API_URL, int(uid), exp, api_sign(uid, exp)]
+
+
 def my_active(uid):
     return sorted((o for o in ORDERS["items"].values()
                    if str(o.get("courier")) == str(uid) and o["status"] in ACTIVE), key=lambda o: o["id"])
@@ -1083,6 +1120,9 @@ def courier_payload(uid, trim=0, part=None):
     d = {"v": 2, "r": "k", "cv": catalog_version(), "tm": datetime.now().month,
          "me": {"on": 1 if c.get("on") else 0, "n": c.get("name", "")}, "e": st, "h": hist[:max(4, 12 - trim * 3)],
          "my": [], "rate": [PER_ITEM, SHIFT_FEE]}
+    ap = api_access(uid)
+    if ap:
+        d["ap"] = ap
     for o in my[a:b]:
         row = order_row_admin(o)
         row[12] = 0      # состав по номерам каталога нужен только сборке у админа
@@ -2464,6 +2504,12 @@ def customer_cancel(uid, oid):
 def handle_courier_batch(uid, d):
     if not is_courier(uid):
         return send_keyboard(uid, "Ты не курьер. Напиши /courier пароль")
+    send_keyboard(uid, "<b>✅ Готово</b>\n" + "\n".join(courier_batch(uid, d)))
+    refresh_staff_keyboards(skip=uid)
+
+
+def courier_batch(uid, d):
+    """Применяет отметки курьера, возвращает строки отчёта. Повтор той же отметки ничего не меняет."""
     report = []
     c = couriers()[str(uid)]
     if "pg" in d:
@@ -2504,8 +2550,95 @@ def handle_courier_batch(uid, d):
     st, _ = courier_stats(uid)
     report.append("\n💰 Сегодня: <b>%s</b> (выход %s + %d шт × %s)" % (
         rub(earned(st["d"])), rub(st["d"][0] * SHIFT_FEE), st["d"][1], rub(PER_ITEM)))
-    send_keyboard(uid, "<b>✅ Готово</b>\n" + "\n".join(report))
-    refresh_staff_keyboards(skip=uid)
+    return report
+
+
+_API_DUE = {}
+
+
+def api_flush(uid):
+    """Через пару секунд после последней отметки обновляет кнопки в чатах — одним сообщением, а не на каждую."""
+    with LOCK:
+        if uid not in _API_DUE or time.time() < _API_DUE[uid][0] - 0.05:
+            return
+        lines = _API_DUE.pop(uid)[1]
+        try:
+            send_keyboard(uid, "<b>✅ Готово</b>\n" + "\n".join(lines), silent=True)
+            refresh_staff_keyboards(skip=uid)
+            persist()
+        except Exception:
+            traceback.print_exc()
+
+
+def api_courier(body):
+    """(код, ответ) на отметку из кабинета курьера."""
+    try:
+        uid, exp, sig, d = int(body["u"]), int(body["e"]), str(body["s"]), body.get("d") or {}
+    except Exception:
+        return 400, {"ok": 0}
+    if not isinstance(d, dict) or exp < time.time() or not hmac.compare_digest(sig.encode(), api_sign(uid, exp).encode()):
+        return 401, {"ok": 0}
+    with LOCK:
+        if not is_courier(uid):
+            return 403, {"ok": 0}
+        report = courier_batch(uid, d)
+        old = [x for x in (_API_DUE.get(uid) or (0, []))[1] if not x.startswith("\n💰")]
+        _API_DUE[uid] = (time.time() + 4, old + report)
+        t = threading.Timer(4, api_flush, (uid,))
+        t.daemon = True
+        t.start()
+        return 200, {"ok": 1, "msg": [re.sub(r"<[^>]+>", "", x).strip() for x in report[:-1]], "d": build_payload("k", uid)}
+
+
+class ApiHandler(BaseHTTPRequestHandler):
+    timeout = 20
+
+    def reply(self, code, obj=None):
+        raw = json.dumps(obj or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self):
+        self.reply(200)
+
+    def do_GET(self):
+        self.reply(200 if self.path == "/api/ping" else 404, {"ok": 1} if self.path == "/api/ping" else None)
+
+    def do_POST(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if self.path != "/api/cur" or not 0 < n <= 20000:
+                return self.reply(404)
+            body = json.loads(self.rfile.read(n).decode("utf-8"))
+            code, res = api_courier(body if isinstance(body, dict) else {})
+        except Exception:
+            traceback.print_exc()
+            code, res = 500, {"ok": 0}
+        try:
+            self.reply(code, res)
+        except OSError:
+            pass                 # телефон отключился раньше ответа
+
+    def log_message(self, *a):
+        pass
+
+
+def start_api():
+    """Слушает только сам сервер (127.0.0.1); наружу по https его выставляет Caddy — см. update.sh."""
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", API_PORT), ApiHandler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        log("Прямая связь с кабинетом: %s" % (API_URL or "адрес ещё не настроен"))
+        return srv
+    except Exception as e:
+        log("Прямая связь с кабинетом не запустилась: %s — работаю через Telegram" % e)
 
 
 def handle_message(m):
@@ -2660,6 +2793,7 @@ def main():
         except Exception as e:
             log("Не удаётся подключиться к Telegram: %s. Повтор через 10 с." % e)
             time.sleep(10)
+    start_api()
     offset = STATE.get("offset", 0)
     while True:
         try:
@@ -2669,22 +2803,25 @@ def main():
             log("Сеть: %s" % e)
             time.sleep(3)
             continue
-        try:
-            check_month_results()
-        except Exception:
-            traceback.print_exc()
-        for upd in updates:
-            offset = upd["update_id"] + 1
-            STATE["offset"] = offset
+        with LOCK:
             try:
-                if "callback_query" in upd:
-                    handle_callback(upd["callback_query"])
-                elif "message" in upd:
-                    handle_message(upd["message"])
+                check_month_results()
             except Exception:
                 traceback.print_exc()
+        for upd in updates:
+            offset = upd["update_id"] + 1
+            with LOCK:
+                STATE["offset"] = offset
+                try:
+                    if "callback_query" in upd:
+                        handle_callback(upd["callback_query"])
+                    elif "message" in upd:
+                        handle_message(upd["message"])
+                except Exception:
+                    traceback.print_exc()
         if updates:
-            persist()
+            with LOCK:
+                persist()
 
 
 if __name__ == "__main__":

@@ -11,7 +11,9 @@
 
   function esc(s) { return U.esc(s == null ? "" : s); }
   function rub(n) { return U.rub(n || 0); }
+  var freshAt = null;   // когда бот в последний раз прислал свежие данные прямо в открытый кабинет
   function stamp() {
+    if (freshAt) return ("0" + freshAt.getHours()).slice(-2) + ":" + ("0" + freshAt.getMinutes()).slice(-2);
     var t = parseInt(new URLSearchParams(location.search).get("t") || "0", 10);
     var d = t ? new Date(t * 60000) : new Date();
     return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
@@ -33,7 +35,37 @@
       $("cta").textContent = text || "";
     }
   }
+  /* кабинет курьера шлёт отметки прямо боту и остаётся открытым.
+     Нет связи с сервером или бот старый — уходим на обычный способ Telegram, он закрывает окно */
+  var busy = false;
   function send(obj, okText) {
+    if (busy) return;
+    var ap = D && D.ap;
+    if (!ap || obj.a !== "cur" || !window.fetch) { sendTg(obj, okText); return; }
+    busy = true;
+    setCta("Сохраняю…", null);
+    if (inTg) try { tg.MainButton.showProgress(true); } catch (e) {}
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); else fin(null); }, 15000), over = false;
+    function fin(res) {
+      if (over) return;
+      over = true; busy = false; clearTimeout(timer);
+      if (inTg) try { tg.MainButton.hideProgress(); } catch (e) {}
+      if (!res || !res.ok || !res.d) { sendTg(obj, okText); return; }
+      D = S.D = res.d; freshAt = new Date();
+      K.sh = null; K.nt = [];
+      ["tk", "go", "dn", "rl", "cx", "ea"].forEach(function (k) { K[k] = {}; });
+      var y = window.scrollY;
+      kRender();
+      window.scrollTo(0, y);
+      U.haptic("notify", "success");
+      window.JToast((res.msg && res.msg.length === 1 && res.msg[0]) || "✅ " + okText);
+    }
+    fetch(ap[0] + "/api/cur", { method: "POST", headers: { "Content-Type": "text/plain" }, signal: ctl ? ctl.signal : undefined,
+      body: JSON.stringify({ u: ap[1], e: ap[2], s: ap[3], d: obj }) })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(fin, function () { fin(null); });
+  }
+  function sendTg(obj, okText) {
     var data = JSON.stringify(obj);
     if (!inTg) { window.JToast("Открой панель в Telegram, чтобы сохранить"); return; }
     if (tg.initDataUnsafe && tg.initDataUnsafe.query_id) { window.JToast("Открой панель кнопкой внизу чата с ботом"); return; }
@@ -698,6 +730,7 @@
   function kBind() {
     root.addEventListener("click", function (e) {
       if (openLink(e)) return;
+      if (busy) { e.preventDefault(); return; }
       var tv = e.target.closest("[data-tab]");
       if (tv) { K.view = tv.dataset.tab; U.haptic("select"); kRender(); window.scrollTo(0, 0); return; }
       var p = e.target.closest("[data-per]");
