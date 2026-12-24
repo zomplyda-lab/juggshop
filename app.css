@@ -800,3 +800,8 @@ html[data-theme="ghetto"] .sec{justify-self:start;margin:22px 0 4px;padding:9px 
 .prform__btns .pbtn{flex:1}
 .prow__b button[data-pro]{flex:0 0 44px;font-weight:800}
 #bcText{min-height:150px;resize:vertical}
+
+/* v33: пачка маршрута подписана, видно общее число */
+.rt__part{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.rt__part b{color:var(--text)}
+.rt__part button{color:var(--text);font-weight:700;text-decoration:underline;padding:4px 0}

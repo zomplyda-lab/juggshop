@@ -134,6 +134,12 @@
       (off > 0 ? '<button data-pg="' + Math.max(0, off - n) + '">← Предыдущие</button>' : "") +
       (off + n < total ? '<button data-pg="' + (off + n) + '">Следующие →</button>' : "") + "</div>";
   }
+  /* заказы разложены по нескольким кнопкам внизу чата — говорим, какая часть открыта и где остальные */
+  function chunkNote() {
+    var c = D.ch;
+    if (!c || (c[0] === 0 && c[1] >= c[2])) return "";
+    return '<p class="warn">Здесь заказы ' + (c[0] + 1) + "–" + c[1] + " из <b>" + c[2] + "</b>. Остальные — в соседних кнопках внизу чата.</p>";
+  }
   function pageTo(off) {
     var dirty = D.r === "a" ? adminChanges() : kChanges();
     if (dirty) { window.JToast("Сначала сохрани изменения — потом листай"); U.haptic("notify", "error"); return; }
@@ -143,7 +149,7 @@
   function adminOrders() {
     var list = D.o || [];
     if (!list.length) return '<p class="empty">Активных заказов нет 👌</p>';
-    var html = pager(D.pg, "заказы");
+    var html = D.lt ? "" : pager(D.pg, "заказы");
     var crs = D.cr || [];
     return html + list.slice().reverse().map(function (r) {
       var id = r[0], st = A.os[id] || r[1], cid = A.oc[id] != null ? A.oc[id] : r[2];
@@ -460,8 +466,8 @@
   function adminRoute() { return '<div id="rtRoot" class="rt"></div>'; }
   function adminRender() {
     var n = (D.o || []).length;
-    root.innerHTML = '<div class="phead"><div><h1>Админка</h1><p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      oldBot() + tabs([["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
+    root.innerHTML = '<div class="phead"><div><h1>' + (D.lt ? "Заказы" : "Админка") + "</h1>" + '<p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
+      oldBot() + chunkNote() + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
       '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
@@ -628,7 +634,7 @@
     var row = e[K.per] || [0, 0, 0, 0];
     var earnedSum = row[0] * rate[1] + row[1] * rate[0];
     var P = [["d", "Сегодня"], ["w", "Неделя"], ["m", "Месяц"], ["a", "Всё время"]];
-    var html = '<div class="phead"><div><h1>Кабинет курьера</h1><p class="muted small">' + esc(me.n || "") + " · данные на " + stamp() + "</p></div></div>" + oldBot();
+    var html = '<div class="phead"><div><h1>Кабинет курьера</h1><p class="muted small">' + esc(me.n || "") + " · данные на " + stamp() + "</p></div></div>" + oldBot() + chunkNote();
     var myN = (D.my || []).filter(function (r) { return r[1] !== "done" && r[1] !== "canceled"; }).length;
     html += tabs([["list", "Заказы и заработок"], ["route", "Маршрут" + (myN ? " · " + myN : "")]], K.view);
     if (K.view === "route") {
@@ -649,7 +655,7 @@
       "<div><span>Продал на</span><span><b>" + rub(row[3]) + "</b></span></div></div></section>";
 
     var my = D.my || [];
-    html += '<h3 class="psec">Мои заказы</h3>' + (D.mc ? '<p class="muted small">Показаны ' + my.length + " из " + D.mc + " — остальные откроются, когда эти закроешь.</p>" : "") + (my.length ? my.map(function (r) {
+    html += '<h3 class="psec">Мои заказы</h3>' + (my.length ? my.map(function (r) {
       var id = r[0], st = r[1], bonus = r[4] * rate[0];
       var act = K.dn[id] ? "dn" : K.go[id] ? "go" : K.rl[id] ? "rl" : K.cx[id] ? "cx" : "";
       return '<article class="ocard' + (act ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[8]) +
@@ -668,7 +674,7 @@
     }).join("") : '<p class="empty">Сейчас у тебя нет заказов.</p>');
 
     var av = D.av || [];
-    html += '<h3 class="psec">Свободные заказы</h3>' + pager(D.pg, "свободные заказы") + (av.length ? av.map(function (r) {
+    if (!(D.ch && D.ch[0] > 0)) html += '<h3 class="psec">Свободные заказы</h3>' + pager(D.pg, "свободные заказы") + (av.length ? av.map(function (r) {
       var id = r[0], taken = !!K.tk[id] && !K.cx[id];
       return '<article class="ocard' + (taken ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[4]) + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[3]) + gis(r[3]) + "</div>" +

@@ -1068,7 +1068,52 @@ def customer_profile(uid, keep=8):
             "h": [[o["id"], o["date"], items_count(o), int(o["total"]), o["status"], items_short(o, 60)] for o in mine[-keep:][::-1]]}
 
 
-def build_payload(role, uid, trim=0):
+def my_active(uid):
+    return sorted((o for o in ORDERS["items"].values()
+                   if str(o.get("courier")) == str(uid) and o["status"] in ACTIVE), key=lambda o: o["id"])
+
+
+def courier_payload(uid, trim=0, part=None):
+    """Кабинет курьера. Каталог сюда не кладём — он курьеру не нужен, а место в ссылке занимает.
+    Взятые заказы никогда не обрезаются молча: не влезли — уходят в отдельные кнопки (part)."""
+    c = couriers().get(str(uid), {"name": "Курьер"})
+    st, hist = courier_stats(uid)
+    my = my_active(uid)
+    a, b = part or (0, len(my))
+    d = {"v": 2, "r": "k", "cv": catalog_version(), "tm": datetime.now().month,
+         "me": {"on": 1 if c.get("on") else 0, "n": c.get("name", "")}, "e": st, "h": hist[:max(4, 12 - trim * 3)],
+         "my": [], "rate": [PER_ITEM, SHIFT_FEE]}
+    for o in my[a:b]:
+        row = order_row_admin(o)
+        row[12] = 0      # состав по номерам каталога нужен только сборке у админа
+        d["my"].append(row)
+    if part:
+        d["ch"] = [a, b, len(my)]
+    if part and a > 0:   # свободные заказы — только в первой кнопке
+        d["av"] = []
+        return d
+    av_all = sorted((o for o in ORDERS["items"].values() if o["status"] == "new" and not o.get("courier")),
+                    key=lambda o: o["id"])
+    keep = AV_KEEP[min(trim, len(AV_KEEP) - 1)]
+    off = page_off(uid, "k", len(av_all), keep)
+    d["av"] = [[o["id"], int(o["total"]), items_count(o), (o.get("address") or "")[:90], o["date"],
+                items_short(o, 80)] for o in av_all[off:off + keep]]
+    if off or len(d["av"]) < len(av_all):
+        d["pg"] = [off, len(av_all), len(d["av"])]
+    return d
+
+
+def build_payload(role, uid, trim=0, part=None):
+    """part=(с, по) — кусок заказов для отдельной кнопки. Для курьера часть режет только «Мои заказы»,
+    для админа даёт лёгкую панель: только заказы и маршрут."""
+    if role == "k":
+        return courier_payload(uid, trim, part)
+    if role == "a" and part:
+        act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
+        return {"v": 2, "r": "a", "lt": 1, "cv": catalog_version(), "tm": datetime.now().month, "oc": len(act),
+                "o": [order_row_admin(o) for o in act[part[0]:part[1]]], "ch": [part[0], part[1], len(act)],
+                "cr": [[int(cu), c["name"][:20], 1 if c.get("on") else 0, 0, 0, 0] for cu, c in couriers().items()],
+                "rate": [PER_ITEM, SHIFT_FEE]}
     d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10),
          "tp": prizes(), "tm": datetime.now().month}
     tr = float(STATE.get("top_reset") or 0)
@@ -1113,32 +1158,13 @@ def build_payload(role, uid, trim=0):
         d["cr"] = cr
         d["st"] = shop_stats()
         d["rate"] = [PER_ITEM, SHIFT_FEE]
-    elif role == "k":
-        c = couriers().get(str(uid), {"name": "Курьер"})
-        st, hist = courier_stats(uid)
-        d["me"] = {"on": 1 if c.get("on") else 0, "n": c.get("name", "")}
-        d["e"] = st
-        d["h"] = hist[:max(4, 12 - trim * 3)]
-        keep = PAGE_KEEP[min(trim, len(PAGE_KEEP) - 1)]
-        my = sorted((o for o in ORDERS["items"].values()
-                     if str(o.get("courier")) == str(uid) and o["status"] in ACTIVE), key=lambda o: o["id"])
-        d["my"] = [order_row_admin(o) for o in my[:keep]]
-        if len(d["my"]) < len(my):
-            d["mc"] = len(my)
-        av_all = sorted((o for o in ORDERS["items"].values() if o["status"] == "new" and not o.get("courier")),
-                        key=lambda o: o["id"])
-        kav = max(3, keep - len(d["my"]))
-        off = page_off(uid, "k", len(av_all), kav)
-        d["av"] = [[o["id"], int(o["total"]), items_count(o), (o.get("address") or "")[:90], o["date"],
-                    items_short(o, 80)] for o in av_all[off:off + kav]]
-        if off or len(d["av"]) < len(av_all):
-            d["pg"] = [off, len(av_all), len(d["av"])]
-        d["rate"] = [PER_ITEM, SHIFT_FEE]
     return d
 
 
 PAGE_KEEP = [300, 60, 30, 16, 10, 6]     # сколько заказов класть в панель: сначала все, если ссылка не влезает — меньше
-URL_BIG, URL_SAFE = 16000, 3800           # длина ссылки: пробуем большую, если Telegram не примет — безопасную
+AV_KEEP = [300, 60, 30, 16, 10, 6, 3]     # то же для свободных заказов у курьера
+URL_BIG, URL_SAFE, URL_MIN = 16000, 3800, 2600   # длина ссылки: пробуем большую, если Telegram не примет — короче
+STATE.pop("url_big_fail", None)           # старый вечный флаг: из-за любого отказа Telegram резал панели всем
 
 
 def page_off(uid, role, total, keep):
@@ -1155,33 +1181,75 @@ def webapp_base():
     return (CONFIG.get("webapp_url") or "").strip()
 
 
-def webapp_url(role, uid, cap=URL_SAFE):
+def panel_url(role, uid, trim=0, part=None):
     base = webapp_base()
-    sep = "&" if "?" in base else "?"
-    for trim in range(len(PAGE_KEEP)):
-        url = base + sep + "m=%s&d=%s&t=%d" % (role, pack(build_payload(role, uid, trim)), int(time.time() // 60))
+    return base + ("&" if "?" in base else "?") + "m=%s&d=%s&t=%d" % (
+        role, pack(build_payload(role, uid, trim, part)), int(time.time() // 60))
+
+
+def fit_url(role, uid, cap):
+    """(ссылка, уровень урезания): самая полная панель, которая влезает в cap."""
+    for trim in range(len(AV_KEEP) if role == "k" else len(PAGE_KEEP)):
+        url = panel_url(role, uid, trim)
         if len(url) <= cap:
-            return url
-    return url
+            break
+    return url, trim
 
 
-def url_cap():
-    """Если Telegram однажды не принял длинную ссылку — дальше используем безопасную длину."""
-    return URL_SAFE if STATE.get("url_big_fail") else URL_BIG
+def webapp_url(role, uid, cap=URL_SAFE):
+    return fit_url(role, uid, cap)[0]
+
+
+def split_urls(role, uid, total, cap):
+    """Делит заказы на столько кнопок, сколько нужно, чтобы были видны ВСЕ: [(с, по, ссылка)]."""
+    size = total
+    while True:
+        out = []
+        for a in range(0, total, size):
+            b = min(total, a + size)
+            out.append((a, b, panel_url(role, uid, len(AV_KEEP) - 1, (a, b))))
+        if size == 1 or all(len(x[2]) <= cap for x in out):
+            return out
+        size = max(1, int(size * 0.8))
+
+
+def url_cap(uid=None):
+    """Если именно у этого человека Telegram не принял длинную ссылку — 6 часов шлём ему короткие."""
+    return URL_SAFE if uid is not None and time.time() < float(user(int(uid)).get("short_until") or 0) else URL_BIG
+
+
+def web_btn(text, url):
+    return {"text": text, "web_app": {"url": url}}
+
+
+def pairs(btns):
+    return [btns[i:i + 2] for i in range(0, len(btns), 2)]
 
 
 def keyboard_for(uid, cap=None):
     if not webapp_base():
         return None
-    cap = cap or url_cap()
+    cap = cap or url_cap(uid)
     rows = []
     if uid in admins():
-        rows.append([{"text": "⚙️ Админка", "web_app": {"url": webapp_url("a", uid, cap)}}])
+        url, trim = fit_url("a", uid, cap)
+        fits = len(url) <= cap or cap > URL_MIN      # при самом жёстком лимите каталог не влезает — оставляем заказы
+        if fits:
+            rows.append([web_btn("⚙️ Админка", url)])
+        act = sum(1 for o in ORDERS["items"].values() if o["status"] in ACTIVE)
+        if act and (not fits or act > PAGE_KEEP[trim]):       # в админку влезли не все заказы — остальные отдельными кнопками
+            parts = split_urls("a", uid, act, cap)
+            rows += pairs([web_btn("📦 Все заказы · %d" % act if len(parts) == 1 else "📦 Заказы %d–%d" % (a + 1, b), u)
+                           for a, b, u in parts])
     if is_courier(uid):
         on = couriers()[str(uid)].get("on")
-        rows.append([{"text": "🛵 Кабинет курьера", "web_app": {"url": webapp_url("k", uid, cap)}}])
+        url, my = webapp_url("k", uid, cap), len(my_active(uid))
+        if len(url) <= cap or not my:
+            rows.append([web_btn("🛵 Кабинет курьера", url)])
+        else:
+            rows += pairs([web_btn("🛵 Мои заказы %d–%d" % (a + 1, b), u) for a, b, u in split_urls("k", uid, my, cap)])
         rows.append([{"text": "🔴 Закончить смену" if on else "🟢 Начать смену"}])
-    rows.append([{"text": "🛍 Витрина", "web_app": {"url": webapp_url("c", uid, URL_SAFE)}}])
+    rows.append([web_btn("🛍 Витрина", webapp_url("c", uid, URL_SAFE))])
     if uid in admins() or is_courier(uid):
         rows.append([{"text": "🔄 Обновить панель"}])
     return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
@@ -1189,26 +1257,42 @@ def keyboard_for(uid, cap=None):
 
 def send_keyboard(uid, text=None, silent=False):
     """Присылает (обновляет) кнопки внизу чата со свежими данными."""
-    try:
-        markup = keyboard_for(uid)
-    except Exception:
-        traceback.print_exc()
-        markup = None
-    if not markup:
-        if text:
-            safe("sendMessage", {"chat_id": uid, "text": text, "parse_mode": "HTML"})
-        return
     u = user(uid)
-    msg = {"chat_id": uid, "parse_mode": "HTML", "reply_markup": markup, "disable_notification": silent,
+    msg = {"chat_id": uid, "parse_mode": "HTML", "disable_notification": silent,
            "text": text or "🛍 <b>Витрина</b> открывается кнопкой внизу 👇"}
-    r = safe("sendMessage", msg)
-    longest = max(len(b.get("web_app", {}).get("url", "")) for row in markup["keyboard"] for b in row)
-    if not r and longest > URL_SAFE and re.search(r"bad request|button|url|too long|invalid|http 4", _LAST_ERR.get("e", ""), re.I):
-        # Telegram не принял длинную ссылку — запоминаем и шлём с короткой (постранично)
-        STATE["url_big_fail"] = time.time()
-        log("Длинная ссылка панели не прошла (%d симв.) — перехожу на постраничный режим" % longest)
-        msg["reply_markup"] = keyboard_for(uid, URL_SAFE)
+    r, prev, first = None, None, url_cap(uid)
+    for cap in [c for c in (URL_BIG, URL_SAFE, URL_MIN) if c <= first]:
+        try:
+            markup = keyboard_for(uid, cap)
+        except Exception:
+            traceback.print_exc()
+            markup = None
+        if not markup:
+            if text:
+                msg.pop("reply_markup", None)
+                safe("sendMessage", msg)
+            return
+        if markup == prev:       # короче не стало — повторять незачем
+            continue
+        prev = msg["reply_markup"] = markup
         r = safe("sendMessage", msg)
+        err = _LAST_ERR.get("e", "")
+        if not r and re.search(r"parse entities|message is too long", err, re.I):
+            msg.pop("parse_mode", None)           # дело в тексте, а не в кнопках — шлём простым текстом
+            msg["text"] = re.sub(r"<[^>]+>", "", msg["text"])[:4000]
+            r = safe("sendMessage", msg)
+            err = _LAST_ERR.get("e", "")
+        if r:
+            if cap < first:      # короткая прошла там, где длинная нет — значит, дело правда в длине
+                u["short_until"] = time.time() + 6 * 3600
+                log("Длинные кнопки не прошли у %s — 6 часов шлю короткие (до %d симв.)" % (uid, cap))
+            break
+        if not re.search(r"bad request|http 4(00|13|14)", err, re.I) or re.search(
+                r"chat not found|deactivated|blocked|not enough rights|peer_id", err, re.I):
+            break                # человек недоступен или нет связи — длина ни при чём
+    if not r and text and re.search(r"button|markup|url|http 4(13|14)", _LAST_ERR.get("e", ""), re.I):
+        msg.pop("reply_markup", None)             # хотя бы отчёт должен дойти
+        safe("sendMessage", msg)
     if r:
         if u.get("kbmid"):
             safe("deleteMessage", {"chat_id": uid, "message_id": u["kbmid"]})

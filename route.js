@@ -20,7 +20,7 @@
 
   /* ── состояние маршрута хранится у курьера в телефоне ── */
   function stateKey() { return "jugg_route_" + C.role; }
-  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start, batch: R.batch, seg: R.seg }); }
+  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start }); }
   /* откуда начинаем: точка выдачи, своя точка (адрес) или «где я сейчас» */
   function S0() { return R.start && R.start.geo ? R.start : C.start; }
   function startLabel() { return R.start && R.start.geo ? (R.start.me ? "Где я сейчас" : "Свой старт") : "Точка выдачи"; }
@@ -135,9 +135,10 @@
       "</div></div></article>";
   }
 
-  /* разбивка на пачки по 10: пачка 2 начинается от последнего адреса пачки 1 */
+  /* пачки по 10: пачка 2 начинается от последнего адреса пачки 1. R.seg = -1 — показаны все точки.
+     Выбор пачки не запоминаем: после доставок состав пачек другой, и открывался бы «хвост» вместо всего маршрута */
   function segments(list) {
-    if (!R.batch || list.length <= BATCH) return null;
+    if (list.length <= BATCH) return null;
     var out = [];
     for (var i = 0; i < list.length; i += BATCH) out.push([i, Math.min(list.length, i + BATCH)]);
     return out;
@@ -145,9 +146,8 @@
   function draw() {
     lastDraw = Date.now();
     var all = allPoints(), st0 = S0(), segs = segments(all);
-    if (!segs) R.seg = 0;
-    if (segs && R.seg >= segs.length) R.seg = segs.length - 1;
-    var a0 = segs ? segs[R.seg][0] : 0, list = segs ? all.slice(segs[R.seg][0], segs[R.seg][1]) : all;
+    if (!segs || R.seg >= segs.length) R.seg = -1;
+    var part = R.seg >= 0, a0 = part ? segs[R.seg][0] : 0, list = part ? all.slice(segs[R.seg][0], segs[R.seg][1]) : all;
     // старт пачки: для первой — выбранный старт, для следующих — последний адрес предыдущей
     var from = st0.geo, fromLabel = startLabel(), fromAddr = st0.addr;
     if (segs && R.seg > 0) {
@@ -172,12 +172,13 @@
         : "📏 От старта: сначала ближние, потом дальние") + "</span></div>";
     var segBar = "";
     if (all.length > BATCH) {
-      segBar = '<div class="rt__batch"><label class="rt__tgl"><input type="checkbox" id="rtBatch"' + (R.batch ? " checked" : "") + "> Развозить пачками по " + BATCH + "</label>" +
-        (segs ? '<div class="ptabs ptabs--sm">' + segs.map(function (g, i) {
+      segBar = '<div class="rt__batch"><div class="ptabs ptabs--sm"><button data-seg="-1" aria-selected="' + !part + '">Все · ' + all.length + "</button>" +
+        segs.map(function (g, i) {
           return '<button data-seg="' + i + '" aria-selected="' + (i === R.seg) + '">' + (g[0] + 1) + "–" + g[1] + "</button>";
-        }).join("") + "</div>" : "") + "</div>";
+        }).join("") + "</div>" +
+        (part ? '<p class="rt__part">Показана только пачка ' + (a0 + 1) + "–" + (a0 + list.length) + '. Всего точек: <b>' + all.length + '</b>. <button data-seg="-1">Показать все</button></p>' : "") + "</div>";
     }
-    var html = '<div class="rt__head"><div><b>' + list.length + " " + plural(list.length, "точка", "точки", "точек") + (segs ? " из " + all.length : "") +
+    var html = '<div class="rt__head"><div><b>' + (part ? "Пачка " + (a0 + 1) + "–" + (a0 + list.length) + " из " + all.length : "Всего " + all.length + " " + plural(all.length, "точка", "точки", "точек")) +
       '</b><span class="muted" id="rtSum">~' + fmtKm(dist * 1.3) + " в пути</span></div>" +
       (yl ? '<a class="pbtn" id="rtNav" href="' + esc(yl) + '" target="_blank" rel="noopener">Навигатор ↗</a>' : "") + "</div>" +
       '<div class="ptabs ptabs--sm rt__mode"><button data-mode="far" aria-selected="' + (!R.manual && R.mode !== "chain") + '">По удалённости</button>' +
@@ -325,7 +326,7 @@
       (R.start && R.start.geo ? '<button class="pbtn pbtn--ghost" data-st="home">⌂ Вернуть точку выдачи</button>' : "") +
       '<button class="pbtn pbtn--ghost" data-x="1">Отмена</button></div>',
     function (w, close) {
-      function done(st, msg) { R.start = st; R.seg = 0; sortByDistance(); persist(); close(); draw(); haptic("notify", "success"); toast(msg); }
+      function done(st, msg) { R.start = st; R.seg = -1; sortByDistance(); persist(); close(); draw(); haptic("notify", "success"); toast(msg); }
       w.querySelector("form").addEventListener("submit", function (e) {
         e.preventDefault();
         var a = w.querySelector("#rsSAddr").value.trim();
@@ -404,7 +405,7 @@
       }
       if (e.target.closest("#rtStart")) { startSheet(); return; }
       var sg = e.target.closest("[data-seg]");
-      if (sg) { R.seg = +sg.dataset.seg; persist(); draw(); haptic("select"); window.scrollTo(0, root.offsetTop); return; }
+      if (sg) { R.seg = +sg.dataset.seg; draw(); haptic("select"); window.scrollTo(0, root.offsetTop); return; }
       var nav = e.target.closest("#rtNav");
       if (nav && C.tg && C.tg.openLink) { e.preventDefault(); try { C.tg.openLink(nav.href); } catch (x) { location.href = nav.href; } return; }
       var b = e.target.closest("[data-a]");
@@ -424,9 +425,6 @@
       if (a === "del") return delPoint(p);
       if (a === "warn") return warn(p);
       if (a === "chat") return chat(p);
-    });
-    root.addEventListener("change", function (e) {
-      if (e.target.id === "rtBatch") { R.batch = e.target.checked ? 1 : 0; R.seg = 0; persist(); draw(); haptic("select"); }
     });
     root.addEventListener("submit", function (e) {
       if (e.target.id !== "rtAdd") return;
@@ -460,7 +458,7 @@
     C = cfg; root = el;
     var st = load(stateKey(), {});
     R = { order: st.order || [], hidden: st.hidden || {}, custom: st.custom || [], edits: {}, manual: !!st.manual, mode: st.mode || "far",
-      start: st.start || null, batch: st.batch == null ? 1 : st.batch, seg: st.seg || 0 };
+      start: st.start || null, seg: -1 };
     // правки адресов держим, только пока заказ ещё в списке и адрес в нём старый
     var live = {};
     C.points.forEach(function (p) { live[p.oid] = p; });
