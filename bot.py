@@ -993,13 +993,27 @@ def stock_matrix():
     return rows
 
 
-def order_row_admin(o):
+def order_row_admin(o, known=None):
+    """known(pid, vi) — панель сама знает название этой позиции: тогда состав текстом не дублируем, ссылка короче."""
+    its = o.get("items", [])
+    txt = "" if known and its and all(known(it.get("pid"), int(it["vi"])) for it in its) else items_short(o, 90)
+    geo = o.get("geo")
     return [o["id"], o["status"], int(o["courier"] or 0), int(o["total"]), items_count(o),
             (o.get("address") or "")[:90], (o.get("phone") or "")[:20], (o.get("name") or "")[:20],
-            o["date"], items_short(o, 90), "t" if o.get("pay") == "transfer" else "c", int(o.get("change") or 0),
-            [[IDX[it["pid"]], int(it["vi"]), int(it["qty"])] for it in o.get("items", []) if it.get("pid") in IDX],
-            o.get("geo") if isinstance(o.get("geo"), list) and len(o["geo"]) == 2 else 0,
+            o["date"], txt, "t" if o.get("pay") == "transfer" else "c", int(o.get("change") or 0),
+            [[IDX[it["pid"]], int(it["vi"]), int(it["qty"])] for it in its if it.get("pid") in IDX],
+            [round(float(g), 5) for g in geo] if isinstance(geo, list) and len(geo) == 2 else 0,
             (o.get("username") or "")[:32]]
+
+
+def known_full(pid, vi):
+    return pid in IDX and 0 <= vi < len(PRODUCTS[pid]["variants"])
+
+
+def known_base(pid, vi):
+    """Позиция есть в catalog.json на сайте — то есть известна и кнопке, в которую каталог бота не положили."""
+    p = PRODUCTS.get(pid)
+    return bool(p) and not p.get("custom") and 0 <= vi < len(p["variants"]) - len(STATE["xv"].get(pid) or [])
 
 
 # ── тема «Гетто ЧБ»: открывается за GHETTO_SUM покупок или по ключу из админки ──
@@ -1092,17 +1106,22 @@ API_URL = (CONFIG.get("api_url") or "").strip().rstrip("/")
 API_PORT = int(CONFIG.get("api_port", 8099))
 
 
-def api_sign(uid, exp):
-    mac = hmac.new(TOKEN.encode(), ("cabinet:%d:%d" % (int(uid), int(exp))).encode(), hashlib.sha256).digest()
+def api_sign(uid, exp, kind="cabinet"):
+    mac = hmac.new(TOKEN.encode(), ("%s:%d:%d" % (kind, int(uid), int(exp))).encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(mac[:18]).decode()
 
 
-def api_access(uid):
-    """[адрес, uid, срок, подпись] — пропуск курьера на 36 часов; без настроенного адреса — ничего."""
+def api_access(uid, kind="cabinet"):
+    """[адрес, uid, срок, подпись] — пропуск курьера (или админа) на 36 часов; без настроенного адреса — ничего."""
     if not API_URL:
         return None
     exp = (int(time.time()) // 3600 + 36) * 3600
-    return [API_URL, int(uid), exp, api_sign(uid, exp)]
+    return [API_URL, int(uid), exp, api_sign(uid, exp, kind)]
+
+
+def api_works(uid):
+    """Телефон этого человека недавно сам забирал данные с сервера — значит, лишние кнопки ему не нужны."""
+    return bool(API_URL) and time.time() - float(user(int(uid)).get("api_ok") or 0) < 3 * 86400
 
 
 def my_active(uid):
@@ -1143,54 +1162,65 @@ def courier_payload(uid, trim=0, part=None):
     return d
 
 
-def build_payload(role, uid, trim=0, part=None):
+def build_payload(role, uid, trim=0, part=None, keep=None, slim=0, paged=False):
     """part=(с, по) — кусок заказов для отдельной кнопки. Для курьера часть режет только «Мои заказы»,
-    для админа даёт лёгкую панель: только заказы и маршрут."""
+    для админа даёт лёгкую панель: только заказы и маршрут.
+    Для админки: keep — сколько заказов положить, slim=1 — без фото и описаний, slim=2 — без товаров и наличия,
+    paged — остальные заказы листаются внутри (иначе они в соседних кнопках)."""
     if role == "k":
         return courier_payload(uid, trim, part)
     if role == "a" and part:
         act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
         return {"v": 2, "r": "a", "lt": 1, "cv": catalog_version(), "tm": datetime.now().month, "oc": len(act),
-                "o": [order_row_admin(o) for o in act[part[0]:part[1]]], "ch": [part[0], part[1], len(act)],
+                "o": [order_row_admin(o, known_base) for o in act[part[0]:part[1]]], "ch": [part[0], part[1], len(act)],
                 "cr": [[int(cu), c["name"][:20], 1 if c.get("on") else 0, 0, 0, 0] for cu, c in couriers().items()],
                 "rate": [PER_ITEM, SHIFT_FEE]}
-    d = {"v": 2, "r": role, "cv": catalog_version(), "s": stock_matrix(), "top": top_buyers(10),
-         "tp": prizes(), "tm": datetime.now().month}
+    d = {"v": 2, "r": role, "cv": catalog_version(), "top": top_buyers(10), "tp": prizes(), "tm": datetime.now().month}
+    if slim < 2:
+        d["s"] = stock_matrix()
     tr = float(STATE.get("top_reset") or 0)
     if tr >= month_bounds(month_key())[0]:
         d["tf"] = datetime.fromtimestamp(tr).strftime("%d.%m")
-    if EXTRA:
-        d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]], "\n".join(x.get("specs") or []),
-                   STATE["img"].get(x["id"]) or "", x.get("variants_title") or vt_for(x["cat"])] for x in EXTRA]
+    if EXTRA and slim < 2:
+        d["x"] = [[x["id"], x["cat"], x["name"], x["price"], [v["name"] for v in x["variants"]],
+                   "" if slim else "\n".join(x.get("specs") or []), "" if slim else STATE["img"].get(x["id"]) or "", x.get("variants_title") or vt_for(x["cat"])] for x in EXTRA]
     pr = [[pid, o.get("p") or 0, o.get("pk") or 0, o.get("t") or 0] for pid, o in STATE["pr"].items() if pid in PRODUCTS]
-    if pr:
+    if pr and slim < 2:
         d["pr"] = pr
     hp = [IDX[pid] for pid in STATE["hp"] if pid in IDX]
-    if hp:
+    if hp and slim < 2:
         d["hp"] = hp
     dl = [[pid, fee] for pid, fee in STATE["dl"].items() if fee and pid in PRODUCTS]
-    if dl:
+    if dl and slim < 2:
         d["dl"] = dl
     xv = [[IDX[pid], names] for pid, names in STATE["xv"].items() if pid in IDX and names]
-    if xv:
+    if xv and slim < 2:
         d["xv"] = xv
     im = [[IDX[pid], path] for pid, path in STATE["img"].items() if pid in IDX and not PRODUCTS[pid].get("custom")]
-    if im:
+    if im and not slim:
         d["im"] = im
     if role == "c":
         d["me"] = customer_profile(uid, max(3, 8 - trim * 2))
     if role == "a":
         d["g"] = 1
-        d["gk"] = theme_keys_rows(12 if trim < 2 else 5)
+        if slim > 1:
+            d["ng"] = 1
+        ap = api_access(uid, "admin")
+        if ap:
+            d["ap"] = ap
+        d["gk"] = theme_keys_rows(5 if slim else 12)
         d["gs"] = GHETTO_SUM
         act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
-        keep = PAGE_KEEP[min(trim, len(PAGE_KEEP) - 1)]
-        off = page_off(uid, "a", len(act), keep)
-        d["o"] = [order_row_admin(o) for o in act[off:off + keep]]
+        keep = len(act) if keep is None else min(keep, len(act))
+        off = page_off(uid, "a", len(act), keep) if paged else 0
+        d["o"] = [order_row_admin(o, known_base if slim > 1 else known_full) for o in act[off:off + keep]]
         d["oc"] = len(act)
         d["uc"] = len(bc_targets(uid))
-        if off or len(d["o"]) < len(act):
-            d["pg"] = [off, len(act), len(d["o"])]
+        if len(d["o"]) < len(act):
+            if paged:
+                d["pg"] = [off, len(act), len(d["o"])]
+            else:
+                d["ch"] = [0, keep, len(act)]
         cr = []
         for cuid, c in couriers().items():
             st, _ = courier_stats(cuid)
@@ -1201,10 +1231,14 @@ def build_payload(role, uid, trim=0, part=None):
     return d
 
 
-PAGE_KEEP = [300, 60, 30, 16, 10, 6]     # сколько заказов класть в панель: сначала все, если ссылка не влезает — меньше
-AV_KEEP = [300, 60, 30, 16, 10, 6, 3]     # то же для свободных заказов у курьера
-URL_BIG, URL_SAFE, URL_MIN = 16000, 3800, 2600   # длина ссылки: пробуем большую, если Telegram не примет — короче
-STATE.pop("url_big_fail", None)           # старый вечный флаг: из-за любого отказа Telegram резал панели всем
+AV_KEEP = [300, 60, 30, 16, 10, 6, 3]     # сколько свободных заказов класть курьеру: сначала все, не влезло — меньше
+URL_SAFE = 3800                           # витрина покупателя
+# Telegram ограничивает не только ссылку, но и вес всех кнопок вместе. (длина одной ссылки, всех кнопок):
+# начинаем с просторного, если Telegram не принял — следующий.
+LEVELS = [(15000, 15000), (7000, 9500), (3800, 9000), (2600, 9000), (2600, 6800), (1700, 4800)]
+for _u in STATE["users"].values():        # отметки прошлых версий
+    _u.pop("short_until", None)
+STATE.pop("url_big_fail", None)
 
 
 def page_off(uid, role, total, keep):
@@ -1221,15 +1255,15 @@ def webapp_base():
     return (CONFIG.get("webapp_url") or "").strip()
 
 
-def panel_url(role, uid, trim=0, part=None):
+def panel_url(role, uid, trim=0, part=None, **kw):
     base = webapp_base()
     return base + ("&" if "?" in base else "?") + "m=%s&d=%s&t=%d" % (
-        role, pack(build_payload(role, uid, trim, part)), int(time.time() // 60))
+        role, pack(build_payload(role, uid, trim, part, **kw)), int(time.time() // 60))
 
 
 def fit_url(role, uid, cap):
     """(ссылка, уровень урезания): самая полная панель, которая влезает в cap."""
-    for trim in range(len(AV_KEEP) if role == "k" else len(PAGE_KEEP)):
+    for trim in range(len(AV_KEEP) if role == "k" else 4):
         url = panel_url(role, uid, trim)
         if len(url) <= cap:
             break
@@ -1240,12 +1274,12 @@ def webapp_url(role, uid, cap=URL_SAFE):
     return fit_url(role, uid, cap)[0]
 
 
-def split_urls(role, uid, total, cap):
+def split_urls(role, uid, start, total, cap):
     """Делит заказы на столько кнопок, сколько нужно, чтобы были видны ВСЕ: [(с, по, ссылка)]."""
-    size = total
+    size = max(1, total - start)
     while True:
         out = []
-        for a in range(0, total, size):
+        for a in range(start, total, size):
             b = min(total, a + size)
             out.append((a, b, panel_url(role, uid, len(AV_KEEP) - 1, (a, b))))
         if size == 1 or all(len(x[2]) <= cap for x in out):
@@ -1253,57 +1287,116 @@ def split_urls(role, uid, total, cap):
         size = max(1, int(size * 0.8))
 
 
-def url_cap(uid=None):
-    """Если именно у этого человека Telegram не принял длинную ссылку — 6 часов шлём ему короткие."""
-    return URL_SAFE if uid is not None and time.time() < float(user(int(uid)).get("short_until") or 0) else URL_BIG
-
-
 def web_btn(text, url):
     return {"text": text, "web_app": {"url": url}}
+
+
+def weight(x):
+    return len(json.dumps(x, ensure_ascii=False, separators=(",", ":")))
 
 
 def pairs(btns):
     return [btns[i:i + 2] for i in range(0, len(btns), 2)]
 
 
-def keyboard_for(uid, cap=None):
+def most(fits, hi):
+    """Наибольшее n от 0 до hi, при котором fits(n) ещё верно (или -1)."""
+    lo = -1
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fits(mid):
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def admin_rows(uid, cap, room):
+    """Кнопки админа. «⚙️ Админка» есть ВСЕГДА и всегда первая; заказы, которые в неё не влезли, —
+    отдельными кнопками, а если и на них нет места — листаются внутри админки."""
+    total = sum(1 for o in ORDERS["items"].values() if o["status"] in ACTIVE)
+    lim = min(cap, room - 60)
+    main = lambda url: [web_btn("⚙️ Админка", url)]
+    for slim in (0, 1):
+        url = panel_url("a", uid, slim=slim)
+        if len(url) <= lim:
+            return [main(url)]
+    paged = None
+    for slim in (0, 1, 2):
+        n = most(lambda k: len(panel_url("a", uid, keep=k, slim=slim)) <= lim, total)
+        if n < min(total, 5) and slim < 2:
+            continue
+        n = max(n, 0)
+        extra = []
+        if slim == 2:                            # товары не влезли вместе с заказами — им своя кнопка
+            for sl in (0, 1):
+                url = panel_url("a", uid, keep=0, slim=sl, paged=True)
+                if len(url) <= lim:
+                    extra = [[web_btn("🧾 Товары и наличие", url)]]
+                    break
+        if paged is None:
+            rows = [main(panel_url("a", uid, keep=n, slim=slim, paged=True))]
+            paged = rows + extra if weight(rows + extra) <= room else rows
+            if api_works(uid):                   # остальное панель сама заберёт с сервера
+                return paged
+        rows = [main(panel_url("a", uid, keep=n, slim=slim))]
+        if n < total:
+            rows += pairs([web_btn("📦 Заказы %d–%d" % (a + 1, b), u)
+                           for a, b, u in split_urls("a", uid, n, total, cap)])
+        for add in ([extra, []] if extra else [[]]):
+            if weight(rows + add) <= room:
+                return rows + add
+    return paged
+
+
+def courier_rows(uid, cap, room):
+    my, lim = len(my_active(uid)), min(cap, room - 60)
+    url = webapp_url("k", uid, lim)
+    if len(url) <= lim or not my:
+        return [[web_btn("🛵 Кабинет курьера", url)]]
+    if not api_works(uid):
+        parts = split_urls("k", uid, 0, my, cap)
+        rows = [[web_btn("🛵 Кабинет курьера", parts[0][2])]] + pairs(
+            [web_btn("🛵 Мои заказы %d–%d" % (a + 1, b), u) for a, b, u in parts[1:]])
+        if weight(rows) <= room:
+            return rows
+    n = max(1, most(lambda k: len(panel_url("k", uid, len(AV_KEEP) - 1, (0, k))) <= lim, my))
+    return [[web_btn("🛵 Кабинет курьера", panel_url("k", uid, len(AV_KEEP) - 1, (0, n)))]]
+
+
+def kb_level(uid):
+    """С какого размера кнопок начинать именно для этого человека (отказ Telegram помним 6 часов)."""
+    lv = user(int(uid)).get("kl") or [0, 0]
+    return min(int(lv[0]), len(LEVELS) - 1) if time.time() < float(lv[1]) else 0
+
+
+def keyboard_for(uid, level=None):
     if not webapp_base():
         return None
-    cap = cap or url_cap(uid)
+    level = kb_level(uid) if level is None else level
+    cap, room = LEVELS[level]
+    adm, cour = uid in admins(), is_courier(uid)
+    shop = [web_btn("🛍 Витрина", panel_url("c", uid, 3) if (adm or cour) and level else webapp_url("c", uid, URL_SAFE))]
+    tail = [shop] + ([[{"text": "🔄 Обновить панель"}]] if adm or cour else [])
+    room -= weight(tail) + 60
     rows = []
-    if uid in admins():
-        url, trim = fit_url("a", uid, cap)
-        fits = len(url) <= cap or cap > URL_MIN      # при самом жёстком лимите каталог не влезает — оставляем заказы
-        if fits:
-            rows.append([web_btn("⚙️ Админка", url)])
-        act = sum(1 for o in ORDERS["items"].values() if o["status"] in ACTIVE)
-        if act and (not fits or act > PAGE_KEEP[trim]):       # в админку влезли не все заказы — остальные отдельными кнопками
-            parts = split_urls("a", uid, act, cap)
-            rows += pairs([web_btn("📦 Все заказы · %d" % act if len(parts) == 1 else "📦 Заказы %d–%d" % (a + 1, b), u)
-                           for a, b, u in parts])
-    if is_courier(uid):
-        on = couriers()[str(uid)].get("on")
-        url, my = webapp_url("k", uid, cap), len(my_active(uid))
-        if len(url) <= cap or not my:
-            rows.append([web_btn("🛵 Кабинет курьера", url)])
-        else:
-            rows += pairs([web_btn("🛵 Мои заказы %d–%d" % (a + 1, b), u) for a, b, u in split_urls("k", uid, my, cap)])
-        rows.append([{"text": "🔴 Закончить смену" if on else "🟢 Начать смену"}])
-    rows.append([web_btn("🛍 Витрина", webapp_url("c", uid, URL_SAFE))])
-    if uid in admins() or is_courier(uid):
-        rows.append([{"text": "🔄 Обновить панель"}])
-    return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
+    if cour:
+        rows = courier_rows(uid, cap, room // 2 if adm else room)
+        rows.append([{"text": "🔴 Закончить смену" if couriers()[str(uid)].get("on") else "🟢 Начать смену"}])
+    if adm:
+        rows = admin_rows(uid, cap, room - weight(rows)) + rows
+    return {"keyboard": rows + tail, "resize_keyboard": True, "is_persistent": True}
 
 
 def send_keyboard(uid, text=None, silent=False):
-    """Присылает (обновляет) кнопки внизу чата со свежими данными."""
+    """Присылает (обновляет) кнопки внизу чата со свежими данными. Не принял Telegram — пробует кнопки полегче."""
     u = user(uid)
     msg = {"chat_id": uid, "parse_mode": "HTML", "disable_notification": silent,
            "text": text or "🛍 <b>Витрина</b> открывается кнопкой внизу 👇"}
-    r, prev, first = None, None, url_cap(uid)
-    for cap in [c for c in (URL_BIG, URL_SAFE, URL_MIN) if c <= first]:
+    r, prev, first = None, None, kb_level(uid)
+    for level in range(first, len(LEVELS)):
         try:
-            markup = keyboard_for(uid, cap)
+            markup = keyboard_for(uid, level)
         except Exception:
             traceback.print_exc()
             markup = None
@@ -1323,13 +1416,14 @@ def send_keyboard(uid, text=None, silent=False):
             r = safe("sendMessage", msg)
             err = _LAST_ERR.get("e", "")
         if r:
-            if cap < first:      # короткая прошла там, где длинная нет — значит, дело правда в длине
-                u["short_until"] = time.time() + 6 * 3600
-                log("Длинные кнопки не прошли у %s — 6 часов шлю короткие (до %d симв.)" % (uid, cap))
+            if level > first:    # лёгкие прошли там, где тяжёлые нет — значит, дело правда в размере
+                u["kl"] = [level, time.time() + 6 * 3600]
+                log("Кнопки у %s прошли на уровне %d (%d симв.)" % (uid, level, weight(markup)))
             break
         if not re.search(r"bad request|http 4(00|13|14)", err, re.I) or re.search(
                 r"chat not found|deactivated|blocked|not enough rights|peer_id", err, re.I):
-            break                # человек недоступен или нет связи — длина ни при чём
+            break                # человек недоступен или нет связи — размер ни при чём
+        log("Telegram не принял кнопки у %s: уровень %d, %d симв." % (uid, level, weight(markup)))
     if not r and text and re.search(r"button|markup|url|http 4(13|14)", _LAST_ERR.get("e", ""), re.I):
         msg.pop("reply_markup", None)             # хотя бы отчёт должен дойти
         safe("sendMessage", msg)
@@ -2590,6 +2684,25 @@ def api_courier(body):
         return 200, {"ok": 1, "msg": [re.sub(r"<[^>]+>", "", x).strip() for x in report[:-1]], "d": build_payload("k", uid)}
 
 
+def api_get(body):
+    """(код, ответ): свежие данные для открытой панели — все заказы целиком, без ограничений на длину ссылки."""
+    try:
+        uid, exp, sig, role = int(body["u"]), int(body["e"]), str(body["s"]), str(body["m"])
+    except Exception:
+        return 400, {"ok": 0}
+    if role not in ("a", "k") or exp < time.time() or not hmac.compare_digest(
+            sig.encode(), api_sign(uid, exp, "admin" if role == "a" else "cabinet").encode()):
+        return 401, {"ok": 0}
+    with LOCK:
+        if not (uid in admins() if role == "a" else is_courier(uid)):
+            return 403, {"ok": 0}
+        u = user(uid)
+        if time.time() - float(u.get("api_ok") or 0) > 3600:
+            u["api_ok"] = int(time.time())
+            persist()
+        return 200, {"ok": 1, "d": build_payload(role, uid)}
+
+
 class ApiHandler(BaseHTTPRequestHandler):
     timeout = 20
 
@@ -2613,10 +2726,10 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if self.path != "/api/cur" or not 0 < n <= 20000:
+            if self.path not in ("/api/cur", "/api/get") or not 0 < n <= 20000:
                 return self.reply(404)
             body = json.loads(self.rfile.read(n).decode("utf-8"))
-            code, res = api_courier(body if isinstance(body, dict) else {})
+            code, res = (api_get if self.path == "/api/get" else api_courier)(body if isinstance(body, dict) else {})
         except Exception:
             traceback.print_exc()
             code, res = 500, {"ok": 0}

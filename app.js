@@ -947,7 +947,18 @@
   }
 
   var dParam = params.get("d");
-  var dataP = dParam && window.JInflate ? JInflate.unpackData(dParam).catch(function () { return null; }) : Promise.resolve(null);
+  var dataP = dParam && window.JInflate ? JInflate.unpackData(dParam).catch(function () { return null; }).then(fresh) : Promise.resolve(null);
+  /* панели: свежие и полные данные прямо с сервера; не ответил за 3 секунды — показываем то, что пришло в кнопке */
+  function fresh(d) {
+    var ap = d && d.ap;
+    if (!ap || (MODE !== "a" && MODE !== "k") || !window.fetch) return d;
+    return new Promise(function (ok) {
+      var t = setTimeout(function () { ok(d); }, 3000);
+      fetch(ap[0] + "/api/get", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ u: ap[1], e: ap[2], s: ap[3], m: MODE }) })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (r) { clearTimeout(t); if (r && r.ok && r.d) { r.d.fr = Date.now(); ok(r.d); } else ok(d); }, function () { clearTimeout(t); ok(d); });
+    });
+  }
   var zonesP = fetch("zones.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).catch(function () { return null; });
   fetch("catalog.json", { cache: "no-cache" })
     .then(function (r) { return r.json(); })

@@ -170,7 +170,16 @@
   function chunkNote() {
     var c = D.ch;
     if (!c || (c[0] === 0 && c[1] >= c[2])) return "";
-    return '<p class="warn">Здесь заказы ' + (c[0] + 1) + "–" + c[1] + " из <b>" + c[2] + "</b>. Остальные — в соседних кнопках внизу чата.</p>";
+    return '<p class="warn">Здесь заказы ' + (c[0] + 1) + "–" + c[1] + " из <b>" + c[2] + "</b>. Остальные — в соседних кнопках внизу чата" +
+      (D.r === "k" ? " или появятся, когда отдашь эти" : "") + ".</p>";
+  }
+  /* состав заказа: если бот прислал только номера позиций (так ссылка короче) — собираем названия из каталога */
+  function itemsText(r) {
+    if (r[9] || !r[12]) return r[9] || "";
+    return r[12].map(function (it) {
+      var p = S.products[it[0]], v = p && p.variants[it[1]];
+      return (p ? p.name : "Товар") + (v ? " " + v.name : "") + "×" + it[2];
+    }).join("; ");
   }
   function pageTo(off) {
     var dirty = D.r === "a" ? adminChanges() : kChanges();
@@ -196,7 +205,7 @@
         '<div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[8]) + '</span><span class="pill pill--' + STATUS_CLS[r[1]] + '">' + STATUS[r[1]] + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[5] || "—") + gis(r[5]) + "</div>" +
         '<div class="ocard__who">👤 ' + esc(r[7]) + " " + telLink(r[6]) + "</div>" +
-        '<div class="ocard__items">' + esc(r[9]) + "</div>" +
+        '<div class="ocard__items">' + esc(itemsText(r)) + "</div>" +
         '<div class="ocard__sum"><b class="chrome">' + rub(r[3]) + '</b><span class="muted">' + r[4] + " шт · " + payTag(r[10], r[11]) + "</span></div>" +
         '<div class="ocard__ctl"><label><span>Статус</span><select data-os="' + id + '">' + stOpts + '</select></label>' +
         '<label><span>Курьер</span><select data-oc="' + id + '">' + cOpts + "</select></label></div>" +
@@ -427,7 +436,7 @@
   /* ── вкладка «Маршрут» (route.js) ── */
   function routePoints(rows, withCourier) {
     return (rows || []).filter(function (r) { return r[1] !== "done" && r[1] !== "canceled"; }).map(function (r) {
-      return { oid: r[0], addr: r[5], phone: r[6], name: r[7], sum: r[3], n: r[4], items: r[9], pay: r[10],
+      return { oid: r[0], addr: r[5], phone: r[6], name: r[7], sum: r[3], n: r[4], items: itemsText(r), pay: r[10],
         geo: Array.isArray(r[13]) ? r[13] : null, user: r[14] || "", cname: withCourier && r[2] ? courierNameA(r[2]) : "" };
     });
   }
@@ -499,7 +508,9 @@
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>' + (D.lt ? "Заказы" : "Админка") + "</h1>" + '<p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      oldBot() + chunkNote() + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]], A.tab) +
+      oldBot() + chunkNote() + (D.ng ? '<p class="warn">Товары и наличие — в отдельной кнопке внизу чата. Нет её — нажми там «🔄 Обновить панель».</p>' : "") + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]].filter(function (t) {
+        return !(D.ng && /^(pick|stock|products)$/.test(t[0]));   // товары в эту кнопку не влезли
+      }), A.tab) +
       '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
@@ -694,7 +705,7 @@
         '</span><span class="pill pill--' + STATUS_CLS[st] + '">' + STATUS[st] + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[5]) + gis(r[5]) + "</div>" +
         '<div class="ocard__who">👤 ' + esc(r[7]) + " " + telLink(r[6]) + "</div>" +
-        '<div class="ocard__items">' + esc(r[9]) + "</div>" +
+        '<div class="ocard__items">' + esc(itemsText(r)) + "</div>" +
         '<div class="ocard__sum"><b class="chrome">' + rub(r[3]) + '</b><span class="muted">' + payTag(r[10], r[11]) + " · тебе +" + rub(bonus) + "</span></div>" +
         '<div class="ocard__btns">' +
         (st === "taken" ? '<button data-k="go" data-id="' + id + '" aria-pressed="' + (act === "go") + '">🚗 Выехал</button>' : "") +
@@ -758,6 +769,7 @@
 
   function start(mode, state, tgObj, inTgFlag) {
     S = state; tg = tgObj; inTg = inTgFlag; U = window.JUtil; D = S.D;
+    if (D && D.fr) freshAt = new Date(D.fr);
     root = $("panel");
     root.hidden = false;
     if (tg && tg.MainButton) tg.MainButton.onClick(function () { if (ctaAction) ctaAction(); });
