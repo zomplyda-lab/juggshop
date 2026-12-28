@@ -777,6 +777,23 @@ def queue_of(cuid):
     return out
 
 
+def queue_rows(cuid):
+    """[[№ заказа, место, что клиент знает]] для панелей: 0 — ещё не сообщали, -1 — не дошло (бот заблокирован),
+    иначе номер, который ему отправили. Четвёртое поле 1 — второй заказ того же клиента."""
+    q = queue_of(cuid)
+    place = {str(o["uid"]): n for n, o in q}
+    rows = [[o["id"], n, (o["q"][0] if o["q"][1] else -1) if o.get("q") else 0] for n, o in q]
+    main = {r[0] for r in rows}
+    return rows + [[o["id"], place[str(o["uid"])], 0, 1] for o in my_active(cuid)
+                   if o["id"] not in main and str(o["uid"]) in place]
+
+
+def save_route(uid, d):
+    """Порядок точек из маршрута курьера — по нему считаем очередь."""
+    if isinstance(d.get("rt"), list):
+        couriers()[str(uid)]["rt"] = [int(x) for x in d["rt"][:300] if isinstance(x, int)]
+
+
 def queue_text(n, o):
     if n == 1:
         return "🔔 <b>Ты следующий в очереди!</b>\nЗаказ №%s · %s\nПодготовь, пожалуйста, оплату и будь на связи 🙌" % (
@@ -1242,6 +1259,8 @@ def courier_payload(uid, trim=0, part=None):
         row = order_row_admin(o)
         row[12] = 0      # состав по номерам каталога нужен только сборке у админа
         d["my"].append(row)
+    ids = {o["id"] for o in my[a:b]}
+    d["q"] = [r for r in queue_rows(uid) if r[0] in ids]
     if part:
         d["ch"] = [a, b, len(my)]
     if part and a > 0:   # свободные заказы — только в первой кнопке
@@ -1322,6 +1341,8 @@ def build_payload(role, uid, trim=0, part=None, keep=None, slim=0, paged=False):
             st, _ = courier_stats(cuid)
             cr.append([int(cuid), c["name"][:20], 1 if c.get("on") else 0, st["d"][2], st["d"][1], earned(st["d"])])
         d["cr"] = cr
+        qs = [[int(cu), rows] for cu, rows in ((cu, queue_rows(cu)) for cu in couriers()) if rows]
+        d["qs"] = [[cu, len(rows), rows[:30] if slim else rows] for cu, rows in qs]
         d["st"] = shop_stats()
         d["rate"] = [PER_ITEM, SHIFT_FEE]
     return d
@@ -2708,8 +2729,7 @@ def courier_batch(uid, d):
             report.append("📄 Свободные заказы с %d-го" % (user(uid)["pg_k"] + 1))
         except (Exception,):
             pass
-    if isinstance(d.get("rt"), list):       # порядок точек из маршрута курьера — по нему считаем очередь
-        c["rt"] = [int(x) for x in d["rt"][:300] if isinstance(x, int)]
+    save_route(uid, d)
     if d.get("sh") == 1 and not c.get("on"):
         start_shift(uid)
         report.append("🟢 Смена начата (+%s за выход)." % rub(SHIFT_FEE))
@@ -2773,6 +2793,10 @@ def api_courier(body):
     with LOCK:
         if not is_courier(uid):
             return 403, {"ok": 0}
+        if set(d) == {"rt"}:                    # курьер просто переставил точки: молча запоминаем порядок
+            save_route(uid, d)
+            persist()
+            return 200, {"ok": 1, "q": queue_rows(uid)}
         report = courier_batch(uid, d)
         old = [x for x in (_API_DUE.get(uid) or (0, []))[1] if not x.startswith("\n💰")]
         _API_DUE[uid] = (time.time() + 4, old + report)

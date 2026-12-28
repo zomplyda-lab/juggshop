@@ -20,7 +20,9 @@
 
   /* ── состояние маршрута хранится у курьера в телефоне ── */
   function stateKey() { return "jugg_route_" + C.role; }
-  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start }); }
+  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start }); if (C.onOrder && !quiet) C.onOrder(oids()); }
+  var quiet = false;
+  function oids() { return allPoints().filter(function (p) { return p.oid; }).map(function (p) { return p.oid; }); }
   /* откуда начинаем: точка выдачи, своя точка (адрес) или «где я сейчас» */
   function S0() { return R.start && R.start.geo ? R.start : C.start; }
   function startLabel() { return R.start && R.start.geo ? (R.start.me ? "Где я сейчас" : "Свой старт") : "Точка выдачи"; }
@@ -477,8 +479,8 @@
 
   /* порядок заказов в маршруте — бот по нему говорит клиентам их номер в очереди */
   function order(cfg) {
-    open(cfg);
-    return allPoints().filter(function (p) { return p.oid; }).map(function (p) { return p.oid; });
+    quiet = true;
+    try { open(cfg); return oids(); } finally { quiet = false; }
   }
 
   window.JRoute = { mount: mount, order: order, refresh: refresh, _sort: function () { sortByDistance(); draw(); } };

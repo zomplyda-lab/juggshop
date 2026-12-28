@@ -440,6 +440,72 @@
         geo: Array.isArray(r[13]) ? r[13] : null, user: r[14] || "", cname: withCourier && r[2] ? courierNameA(r[2]) : "" };
     });
   }
+  /* ── очередь клиентов: порядок считает бот, он же рассылает номера ── */
+  function told(r) {   // r = [№ заказа, место, что клиент знает, второй заказ того же клиента]
+    if (r[3]) return ["", "вместе с другим его заказом"];
+    if (r[2] === -1) return ["cancel", "⚠️ не дошло, лучше позвонить"];
+    if (!r[2]) return ["", "ещё не сообщали"];
+    return r[2] === r[1] ? ["done", "🔔 сообщили"] : ["go", "🔔 знает прошлый номер: " + r[2]];
+  }
+  function queueBadge(id) {
+    var r = (D.q || []).filter(function (x) { return x[0] === id; })[0];
+    if (!r) return "";
+    var t = told(r);
+    return '<div class="oq"><b>' + (r[1] === 1 ? "Следующий в очереди" : r[1] + "-й в очереди") + '</b><span class="pill' + (t[0] ? " pill--" + t[0] : "") + '">' + t[1] + "</span></div>";
+  }
+  function adminQueue() {
+    var qs = D.qs || [], byId = {}, free = 0;
+    (D.o || []).forEach(function (r) { byId[r[0]] = r; if (r[1] === "new") free++; });
+    var html = '<div class="aqtop"><p class="muted small">Порядок — как в маршруте курьера. Эти же номера бот пишет клиентам после каждой доставки.</p>' +
+      (D.ap ? '<button class="rt__chg" id="aqRef">Обновить</button>' : "") + "</div>";
+    if (!qs.length) html += '<p class="empty">Очереди пока нет: у курьеров нет взятых заказов.</p>';
+    html += qs.map(function (c) {
+      var cr = (D.cr || []).filter(function (x) { return x[0] === c[0]; })[0], one = c[2].filter(function (r) { return !r[3]; });
+      var bad = one.filter(function (r) { return r[2] === -1; }).length, none = one.filter(function (r) { return !r[2]; }).length;
+      return '<h3 class="psec">' + esc(cr ? cr[1] : "Курьер") + " · " + c[1] + '</h3><p class="muted small aqsum">Сообщили: ' + (one.length - bad - none) +
+        " · ещё не сообщали: " + none + (bad ? ' · <b class="aqbad">не дошло: ' + bad + "</b>" : "") + "</p>" +
+        c[2].slice().sort(function (a, b) { return a[1] - b[1]; }).map(function (r) {
+          var o = byId[r[0]], t = told(r);
+          return '<article class="rt__stop' + (r[1] === 1 ? " is-near" : "") + '"><div class="rt__num">' + r[1] + '</div><div class="rt__body">' +
+            (o ? '<div class="rt__addr">' + esc(o[5] || "Адрес не указан") + '</div><div class="rt__who">👤 ' + esc(o[7]) + " " + telLink(o[6]) + "</div>" : "") +
+            '<div class="aqmeta"><span class="muted">№' + r[0] + (o ? " · " + o[4] + " шт · " + rub(o[3]) : " · подробности в соседней кнопке внизу чата") +
+            '</span><span class="pill' + (t[0] ? " pill--" + t[0] : "") + '">' + t[1] + "</span></div></div></article>";
+        }).join("") + (c[1] > c[2].length ? '<p class="muted small">Показаны первые ' + c[2].length + " из " + c[1] + ".</p>" : "");
+    }).join("");
+    if (free) html += '<p class="muted small aqfree">Ещё без курьера: ' + free + ". В очередь они попадут, когда их возьмут.</p>";
+    return html;
+  }
+  function queueRefresh(btn) {
+    var ap = D.ap;
+    if (adminChanges()) { window.JToast("Сначала сохрани изменения"); return; }
+    btn.textContent = "Обновляю…";
+    fetch(ap[0] + "/api/get", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ u: ap[1], e: ap[2], s: ap[3], m: "a" }) })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
+        if (!r || !r.d) throw 0;
+        ["o", "oc", "qs", "cr", "st", "ap"].forEach(function (k) { D[k] = r.d[k]; });
+        delete D.ch; delete D.pg; freshAt = new Date();
+        if (A.tab === "queue" && !adminChanges()) { var y = window.scrollY; adminRender(); window.scrollTo(0, y); }
+      }).catch(function () { btn.textContent = "Обновить"; window.JToast("Нет связи с сервером. Нажми «🔄 Обновить панель» в чате"); });
+  }
+  /* курьер переставил точки или сменил режим — бот сразу знает новый порядок, окно не закрывается */
+  var rtTimer = null, rtSent = "";
+  function syncRoute(ids) {
+    var ap = D && D.ap;
+    if (!ap || !D.q || D.ch || !ids.length || !window.fetch) return;
+    clearTimeout(rtTimer);
+    rtTimer = setTimeout(function () {
+      var key = ids.join();
+      if (busy || key === rtSent) return;
+      rtSent = key;
+      fetch(ap[0] + "/api/cur", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ u: ap[1], e: ap[2], s: ap[3], d: { rt: ids.slice(0, 200) } }) })
+        .then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
+          if (!r || !r.q || busy) return;
+          D.q = r.q;
+          if (K.view === "list") { var y = window.scrollY; kRender(); window.scrollTo(0, y); }
+        }).catch(function () { rtSent = ""; });
+    }, 1200);
+  }
+
   function mountRoute(role, rows) {
     var el = $("rtRoot");
     if (el && window.JRoute) window.JRoute.mount(el, routeCfg(role, rows));
@@ -447,6 +513,7 @@
   function routeCfg(role, rows) {
     var isA = role === "a";
     return {
+      onOrder: isA ? null : syncRoute,
       role: role, U: U, tg: inTg ? tg : null,
       start: { addr: "2-я Тесьминская улица, 74", geo: [55.18694, 59.70722] }, // центр улицы; точный дом уточнится по карте
       points: routePoints(rows, isA),
@@ -510,10 +577,10 @@
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>' + (D.lt ? "Заказы" : "Админка") + "</h1>" + '<p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      oldBot() + chunkNote() + (D.ng ? '<p class="warn">Товары и наличие — в отдельной кнопке внизу чата. Нет её — нажми там «🔄 Обновить панель».</p>' : "") + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]].filter(function (t) {
-        return !(D.ng && /^(pick|stock|products)$/.test(t[0]));   // товары в эту кнопку не влезли
+      oldBot() + chunkNote() + (D.ng ? '<p class="warn">Товары и наличие — в отдельной кнопке внизу чата. Нет её — нажми там «🔄 Обновить панель».</p>' : "") + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["queue", "Очередь"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]].filter(function (t) {
+        return !(t[0] === "queue" && !D.qs) && !(D.ng && /^(pick|stock|products)$/.test(t[0]));   // товары в эту кнопку не влезли
       }), A.tab) +
-      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
+      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, queue: adminQueue, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
     var at = root.querySelector('.ptabs [aria-selected="true"]');
@@ -600,6 +667,7 @@
       if (dpb) { var pid = dpb.dataset.dp; if (A.dp[pid]) delete A.dp[pid]; else A.dp[pid] = 1; U.haptic("select"); adminRender(); return; }
       var t = e.target.closest("[data-tab]");
       if (t) { A.tab = t.dataset.tab; U.haptic("select"); adminRender(); window.scrollTo(0, 0); return; }
+      if (e.target.id === "aqRef") { queueRefresh(e.target); return; }
       var f = e.target.closest("[data-flt]");
       if (f) { A.filter = f.dataset.flt; U.haptic("select"); adminRender(); return; }
       var op = e.target.closest("[data-open]");
@@ -707,7 +775,7 @@
       var id = r[0], st = r[1], bonus = r[4] * rate[0];
       var act = K.dn[id] ? "dn" : K.go[id] ? "go" : K.rl[id] ? "rl" : K.cx[id] ? "cx" : "";
       return '<article class="ocard' + (act ? " is-changed" : "") + '"><div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[8]) +
-        '</span><span class="pill pill--' + STATUS_CLS[st] + '">' + STATUS[st] + "</span></div>" +
+        '</span><span class="pill pill--' + STATUS_CLS[st] + '">' + STATUS[st] + "</span></div>" + queueBadge(id) +
         '<div class="ocard__addr">📍 ' + esc(r[5]) + gis(r[5]) + "</div>" +
         '<div class="ocard__who">👤 ' + esc(r[7]) + " " + telLink(r[6]) + "</div>" +
         '<div class="ocard__items">' + esc(itemsText(r)) + "</div>" +
@@ -782,7 +850,10 @@
     if (inTg && tg.BackButton) tg.BackButton.hide();
     if (!D || D.r !== mode) return noData(mode === "a" ? "Админка" : "Кабинет курьера");
     if (mode === "a") { adminBind(); adminRender(); }
-    else { kBind(); kRender(); }
+    else {
+      kBind(); kRender();
+      if ((D.my || []).length && window.JRoute) try { syncRoute(window.JRoute.order(routeCfg("k", D.my))); } catch (e) {}
+    }
   }
 
   window.JPanels = { start: start };
