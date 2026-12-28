@@ -442,9 +442,11 @@
   }
   function mountRoute(role, rows) {
     var el = $("rtRoot");
-    if (!el || !window.JRoute) return;
+    if (el && window.JRoute) window.JRoute.mount(el, routeCfg(role, rows));
+  }
+  function routeCfg(role, rows) {
     var isA = role === "a";
-    window.JRoute.mount(el, {
+    return {
       role: role, U: U, tg: inTg ? tg : null,
       start: { addr: "2-я Тесьминская улица, 74", geo: [55.18694, 59.70722] }, // центр улицы; точный дом уточнится по карте
       points: routePoints(rows, isA),
@@ -452,7 +454,7 @@
       onCancel: function (oid) { if (isA) { A.os[oid] = "canceled"; adminSync(); } else { delete K.go[oid]; delete K.dn[oid]; K.rl[oid] = 1; kSync(); } },
       onEditAddr: function (oid, addr, geo) { (isA ? A : K).ea[oid] = [oid, addr, geo || 0]; isA ? adminSync() : kSync(); },
       notify: function (oid, mins) { if (isA) { A.nt = [[oid, mins]]; adminSave(); } else { K.nt = [[oid, mins]]; kSave(); } }
-    });
+    };
   }
 
   function adminKeys() {
@@ -669,6 +671,9 @@
     var ea = Object.keys(K.ea).map(function (k) { return K.ea[k]; });
     if (ea.length) o.ea = ea;
     if (K.nt.length) o.nt = K.nt;
+    // порядок маршрута — для очереди клиентов; в кнопке с частью заказов он неполный, тогда не шлём
+    var left = (D.my || []).filter(function (r) { return !K.dn[r[0]] && !K.rl[r[0]] && !K.cx[r[0]]; });   // каким маршрут станет после отметок
+    if (!D.ch && window.JRoute && left.length) try { o.rt = window.JRoute.order(routeCfg("k", left)).slice(0, 200); } catch (e) {}
     send(o, K.nt.length ? "Клиент предупреждён" : "Отправлено");
   }
   function kRender() {

@@ -753,12 +753,102 @@ def tell_customer(o, st):
     safe("sendMessage", {"chat_id": o["uid"], "text": text, "parse_mode": "HTML", "reply_markup": rm})
 
 
+# ── очередь доставки: после каждой отметки «Доставлен» остальные клиенты курьера узнают свой номер ──
+QUEUE_START = (55.18694, 59.70722)   # точка выдачи — та же, что в маршруте кабинета
+QUEUE_WAIT = 5                       # секунд ждём следующую отметку, чтобы не слать подряд
+_Q_DUE, _Q_SEND = {}, threading.Lock()
+
+
+def queue_of(cuid):
+    """[(номер, заказ)] по клиентам курьера. Порядок — маршрут из его кабинета; чего там нет — по удалённости в конце."""
+    rt = {int(x): i for i, x in enumerate((couriers().get(str(cuid)) or {}).get("rt") or [])}
+
+    def key(o):
+        g = o.get("geo")
+        far = 10 ** 9
+        if isinstance(g, list) and len(g) == 2:
+            far = math.hypot(g[0] - QUEUE_START[0], (g[1] - QUEUE_START[1]) * math.cos(math.radians(QUEUE_START[0])))
+        return (0, rt[o["id"]], 0) if o["id"] in rt else (1, far, o["id"])
+    out, seen = [], set()
+    for o in sorted((o for o in my_active(cuid) if o["status"] in ("taken", "delivering")), key=key):
+        if str(o["uid"]) not in seen:          # два заказа одного человека — одно место в очереди
+            seen.add(str(o["uid"]))
+            out.append((len(out) + 1, o))
+    return out
+
+
+def queue_text(n, o):
+    if n == 1:
+        return "🔔 <b>Ты следующий в очереди!</b>\nЗаказ №%s · %s\nПодготовь, пожалуйста, оплату и будь на связи 🙌" % (
+            o["id"], esc(o.get("address") or ""))
+    return "🛵 Очередь на доставку сдвинулась.\nТы <b>%d-й в очереди</b>, перед тобой: %d.\nЗаказ №%s" % (n, n - 1, o["id"])
+
+
+def queue_drop(o):
+    """Заказ закрыт или ушёл от курьера — старый номер в чате больше не нужен."""
+    q = o.pop("q", None)
+    if q and q[1]:
+        safe("deleteMessage", {"chat_id": o["uid"], "message_id": q[1]})
+
+
+def queue_touch(cuid, begin=False):
+    """begin — курьер что-то доставил; без него (отмена, отказ) обновляем номера, только если их уже присылали."""
+    if not cuid or not (begin or any(o.get("q") for o in my_active(cuid))):
+        return
+    _Q_DUE[str(cuid)] = time.time() + QUEUE_WAIT
+    t = threading.Timer(QUEUE_WAIT, queue_flush, (str(cuid),))
+    t.daemon = True
+    t.start()
+
+
+def queue_flush(cuid):
+    with LOCK:
+        if cuid not in _Q_DUE or time.time() < _Q_DUE[cuid] - 0.05:
+            return                              # после нас была ещё отметка — разошлёт её таймер
+        _Q_DUE.pop(cuid)
+    with _Q_SEND:
+        with LOCK:
+            jobs = [o["id"] for _, o in queue_of(cuid)]
+            for o in my_active(cuid):
+                if o.get("q") and o["id"] not in jobs:   # второй заказ того же человека
+                    queue_drop(o)
+        for oid in jobs:
+            try:
+                with LOCK:                      # номер берём прямо перед отправкой: за это время могли доставить ещё
+                    row = [x for x in queue_of(cuid) if x[1]["id"] == oid]
+                    if not row:
+                        continue
+                    n, o = row[0]
+                    old, mid = o.get("q") or [0, None]
+                if n == old:
+                    continue
+                msg = {"chat_id": o["uid"], "text": queue_text(n, o), "parse_mode": "HTML"}
+                if mid and old < n:             # стал дальше (курьер перестроил маршрут) — правим молча
+                    r = safe("editMessageText", dict(msg, message_id=mid)) and {"message_id": mid}
+                else:                           # со звуком — первый номер и последние три, остальное тихо
+                    r = safe("sendMessage", dict(msg, disable_notification=bool(old) and n > 3))
+                gone = re.search(r"blocked|deactivated|chat not found", _LAST_ERR.get("e", ""), re.I)
+                with LOCK:
+                    if r or gone:
+                        o["q"] = [n, r["message_id"] if r else None]
+                    if r and str(o.get("courier")) != cuid or o["status"] not in ACTIVE:
+                        queue_drop(o)
+                if r and mid and mid != r["message_id"]:
+                    safe("deleteMessage", {"chat_id": o["uid"], "message_id": mid})
+                time.sleep(0.05)
+            except Exception:
+                traceback.print_exc()
+        with LOCK:
+            persist()
+
+
 def set_status(o, st, quiet=False):
     """Меняет статус с учётом остатков; возвращает True, если что-то поменялось."""
     if st not in STATUS or o["status"] == st:
         return False
     if o["status"] in ("done", "canceled") and st in ACTIVE:
         return False  # закрытые заказы не переоткрываем
+    cur = o.get("courier")
     if st == "canceled":
         for it in o["items"]:
             change_stock(it["pid"], it["vi"], it["qty"])
@@ -770,6 +860,9 @@ def set_status(o, st, quiet=False):
     refresh_cards(o)
     if not quiet:
         tell_customer(o, st)
+    if st in ("done", "canceled", "new"):
+        queue_drop(o)
+        queue_touch(cur, st == "done")
     if st == "done":
         notify_done(o)
         try:
@@ -788,7 +881,10 @@ def assign(o, cuid, by_admin=True):
         return False
     if str(o.get("courier")) == str(cuid) or (not cuid and not o.get("courier")):
         return False
+    queue_drop(o)
+    was = o.get("courier")
     o["courier"] = int(cuid) if cuid else None
+    queue_touch(was)
     if cuid:
         if o["status"] in ("new", "accepted", "ready"):
             o["status"] = "taken"
@@ -2612,6 +2708,8 @@ def courier_batch(uid, d):
             report.append("📄 Свободные заказы с %d-го" % (user(uid)["pg_k"] + 1))
         except (Exception,):
             pass
+    if isinstance(d.get("rt"), list):       # порядок точек из маршрута курьера — по нему считаем очередь
+        c["rt"] = [int(x) for x in d["rt"][:300] if isinstance(x, int)]
     if d.get("sh") == 1 and not c.get("on"):
         start_shift(uid)
         report.append("🟢 Смена начата (+%s за выход)." % rub(SHIFT_FEE))

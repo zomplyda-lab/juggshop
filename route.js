@@ -454,8 +454,8 @@
     });
   }
 
-  function mount(el, cfg) {
-    C = cfg; root = el;
+  function open(cfg) {
+    C = cfg;
     var st = load(stateKey(), {});
     R = { order: st.order || [], hidden: st.hidden || {}, custom: st.custom || [], edits: {}, manual: !!st.manual, mode: st.mode || "far",
       start: st.start || null, seg: -1 };
@@ -465,11 +465,21 @@
     Object.keys(st.edits || {}).forEach(function (oid) { if (live[oid] && live[oid].addr !== st.edits[oid].addr) R.edits[oid] = st.edits[oid]; });
     if (geoCache[C.start.addr]) { C.start.geo = geoCache[C.start.addr]; C.start.exact = true; }
     if (!R.manual) sortByDistance();
+  }
+  function mount(el, cfg) {
+    root = el;
+    open(cfg);
     if (root.dataset.rtBound !== "1") { bind(); root.dataset.rtBound = "1"; }
     draw();
     fillGeo();
   }
   function refresh() { if (root && root.isConnected) draw(); }
 
-  window.JRoute = { mount: mount, refresh: refresh, _sort: function () { sortByDistance(); draw(); } };
+  /* порядок заказов в маршруте — бот по нему говорит клиентам их номер в очереди */
+  function order(cfg) {
+    open(cfg);
+    return allPoints().filter(function (p) { return p.oid; }).map(function (p) { return p.oid; });
+  }
+
+  window.JRoute = { mount: mount, order: order, refresh: refresh, _sort: function () { sortByDistance(); draw(); } };
 })();
