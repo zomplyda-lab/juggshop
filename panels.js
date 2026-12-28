@@ -436,7 +436,7 @@
   /* ── вкладка «Маршрут» (route.js) ── */
   function routePoints(rows, withCourier) {
     return (rows || []).filter(function (r) { return r[1] !== "done" && r[1] !== "canceled"; }).map(function (r) {
-      return { oid: r[0], addr: r[5], phone: r[6], name: r[7], sum: r[3], n: r[4], items: itemsText(r), pay: r[10],
+      return { oid: r[0], addr: r[5], phone: r[6], name: r[7], sum: r[3], n: r[4], items: itemsText(r), pay: payTag(r[10], r[11]),
         geo: Array.isArray(r[13]) ? r[13] : null, user: r[14] || "", cname: withCourier && r[2] ? courierNameA(r[2]) : "" };
     });
   }
@@ -514,6 +514,8 @@
     var isA = role === "a";
     return {
       onOrder: isA ? null : syncRoute,
+      busy: function () { return busy; },
+      onDone: isA ? null : function (oid) { delete K.go[oid]; delete K.rl[oid]; delete K.cx[oid]; K.dn[oid] = 1; kSave(); },
       role: role, U: U, tg: inTg ? tg : null,
       start: { addr: "2-я Тесьминская улица, 74", geo: [55.18694, 59.70722] }, // центр улицы; точный дом уточнится по карте
       points: routePoints(rows, isA),

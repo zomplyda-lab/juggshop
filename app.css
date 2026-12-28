@@ -814,3 +814,6 @@ html[data-theme="ghetto"] .sec{justify-self:start;margin:22px 0 4px;padding:9px 
 .aqbad{color:#ffb3ba}
 .aqmeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:13px}
 .aqfree{margin:16px 2px 0}
+.rt__btns .rt__done{flex:1 0 100%;height:46px;font-size:15px;background:#1c3b26;border-color:#2e6b3f;color:#d3f5db}
+.rt__btns .rt__done.is-armed{background:#2f9e53;border-color:transparent;color:#fff}
+.rt__meta b{color:var(--text)}

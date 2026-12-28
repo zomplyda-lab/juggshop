@@ -117,11 +117,34 @@
     if (pts.length < 2) return "";
     return "https://yandex.ru/maps/?rtt=auto&rtext=" + pts.map(function (g) { return g[0] + "," + g[1]; }).join("~");
   }
+  /* «Доставлен» прямо на точке. Закрытый заказ не вернуть, поэтому второе нажатие по той же кнопке подтверждает */
+  var DONE = "✅ Доставлен", DONE_SURE = "Отдал? Нажми ещё раз", armed = { k: null, at: 0 }, armTimer = null, keepSeg = null;
+  function doneBtn(k) { return root && root.querySelector('[data-rk="' + k + '"] [data-a="done"]'); }
+  function disarm() {
+    var b = armed.k && doneBtn(armed.k);
+    clearTimeout(armTimer); armed = { k: null, at: 0 };
+    if (b) { b.textContent = DONE; b.classList.remove("is-armed"); }
+  }
+  function tapDone(p, b) {
+    if (C.busy && C.busy()) return;
+    if (armed.k !== p.k) {
+      disarm();
+      armed = { k: p.k, at: Date.now() };
+      b.textContent = DONE_SURE; b.classList.add("is-armed");
+      armTimer = setTimeout(disarm, 5000); haptic("impact", "medium");
+      return;
+    }
+    if (Date.now() - armed.at < 350) return;     // случайный двойной тап
+    clearTimeout(armTimer); armed = { k: null, at: 0 };
+    b.textContent = "Отправляю…"; b.disabled = true;
+    keepSeg = R.seg;                              // после отметки остаёмся в той же пачке
+    C.onDone(p.oid);
+  }
   function stopCard(p, i, total, ds, dp, rank) {
     var who = p.custom ? "" : '<div class="rt__who">👤 ' + esc(p.name || "Покупатель") + (p.user ? ' <span class="rt__user">@' + esc(p.user) + "</span>" : "") +
       (p.phone ? ' · <a class="tel" href="tel:' + esc(String(p.phone).replace(/[^\d+]/g, "")) + '">' + esc(p.phone) + "</a>" : "") + "</div>";
     var meta = p.custom ? '<span class="muted">своя точка</span>' :
-      '<span class="muted">№' + p.oid + " · " + (p.n || 0) + " шт · " + rub(p.sum) + (p.cname ? " · 🛵 " + esc(p.cname) : "") + "</span>";
+      '<span class="muted">№' + p.oid + " · " + (p.n || 0) + " шт · <b>" + rub(p.sum) + "</b>" + (p.pay ? " · " + esc(p.pay) : "") + (p.cname ? " · 🛵 " + esc(p.cname) : "") + "</span>";
     var flags = (p.edited ? '<span class="pill pill--new">новый адрес</span>' : "") + (p.cancel ? '<span class="pill pill--cancel">будет снят</span>' : "") +
       (!p.geo ? '<span class="pill pill--cancel">не найден на карте</span>' : "");
     var badge = rank === 1 ? '<span class="rt__badge rt__badge--near">Ближайший</span>' : rank === -1 ? '<span class="rt__badge">Самый дальний</span>' : "";
@@ -130,6 +153,7 @@
       badge + '<div class="rt__addr">' + esc(p.addr || "Адрес не указан") + " " + flags + "</div>" + dist +
       (p.items ? '<div class="rt__items">📦 ' + esc(p.items) + "</div>" : "") + who + '<div class="rt__meta">' + meta + "</div>" +
       '<div class="rt__btns">' +
+      (C.onDone && p.oid && !p.cancel ? '<button data-a="done" class="rt__done' + (armed.k === p.k ? " is-armed" : "") + '">' + (armed.k === p.k ? DONE_SURE : DONE) + "</button>" : "") +
       (!p.custom && (p.user || p.oid) ? '<button data-a="warn">📣 Предупредить</button>' : "") +
       (p.user ? '<button data-a="chat">💬 Написать</button>' : "") +
       '<button data-a="edit">✏️ Адрес</button><button data-a="del">✕</button>' +
@@ -423,6 +447,7 @@
         R.manual = true;
         persist(); draw(); haptic("select"); return;
       }
+      if (a === "done") return tapDone(p, b);
       if (a === "edit") return editAddr(p);
       if (a === "del") return delPoint(p);
       if (a === "warn") return warn(p);
@@ -471,6 +496,7 @@
   function mount(el, cfg) {
     root = el;
     open(cfg);
+    if (keepSeg !== null) { R.seg = keepSeg; keepSeg = null; }
     if (root.dataset.rtBound !== "1") { bind(); root.dataset.rtBound = "1"; }
     draw();
     fillGeo();
