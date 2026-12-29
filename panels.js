@@ -741,6 +741,8 @@
     var ea = Object.keys(K.ea).map(function (k) { return K.ea[k]; });
     if (ea.length) o.ea = ea;
     if (K.nt.length) o.nt = K.nt;
+    // доставил — старт маршрута переезжает к курьеру, порядок точек остаётся
+    if (o.dn && window.JRoute) try { window.JRoute.delivered(routeCfg("k", D.my), o.dn); } catch (e) {}
     // порядок маршрута — для очереди клиентов; в кнопке с частью заказов он неполный, тогда не шлём
     var left = (D.my || []).filter(function (r) { return !K.dn[r[0]] && !K.rl[r[0]] && !K.cx[r[0]]; });   // каким маршрут станет после отметок
     if (!D.ch && window.JRoute && left.length) try { o.rt = window.JRoute.order(routeCfg("k", left)).slice(0, 200); } catch (e) {}

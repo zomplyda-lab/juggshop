@@ -10,8 +10,9 @@
   function rub(n) { return C.U ? C.U.rub(n || 0) : (n || 0) + " ₽"; }
   function toast(t) { if (window.JToast) window.JToast(t); }
   function haptic(a, b) { try { if (C.U) C.U.haptic(a, b); } catch (e) {} }
-  function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v || d; } catch (e) { return d; } }
-  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  var mem = {};     // если телефон не даёт хранить данные — помним хотя бы до закрытия окна
+  function load(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v || mem[k] || d; } catch (e) { return mem[k] || d; } }
+  function save(k, v) { try { mem[k] = JSON.parse(JSON.stringify(v)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function km(a, b) {
     var r = 6371, p1 = a[0] * Math.PI / 180, p2 = b[0] * Math.PI / 180, dp = p2 - p1, dl = (b[1] - a[1]) * Math.PI / 180;
     var h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
@@ -20,12 +21,12 @@
 
   /* ── состояние маршрута хранится у курьера в телефоне ── */
   function stateKey() { return "jugg_route_" + C.role; }
-  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start }); if (C.onOrder && !quiet) C.onOrder(oids()); }
+  function persist() { save(stateKey(), { order: R.order, hidden: R.hidden, custom: R.custom, edits: R.edits, manual: R.manual, mode: R.mode, start: R.start, base: R.base, lock: R.lock, want: R.want }); if (C.onOrder && !quiet) C.onOrder(oids()); }
   var quiet = false;
   function oids() { return allPoints().filter(function (p) { return p.oid; }).map(function (p) { return p.oid; }); }
   /* откуда начинаем: точка выдачи, своя точка (адрес) или «где я сейчас» */
   function S0() { return R.start && R.start.geo ? R.start : C.start; }
-  function startLabel() { return R.start && R.start.geo ? (R.start.me ? "Где я сейчас" : "Свой старт") : "Точка выдачи"; }
+  function startLabel() { return R.start && R.start.geo ? (R.start.me ? "Где я сейчас" : R.start.auto ? "Последний адрес" : "Свой старт") : "Точка выдачи"; }
   var BATCH = 10;
   var geoCache = load(GEO_KEY, {});
   function cacheGeo(addr, g) { geoCache[addr] = g; save(GEO_KEY, geoCache); }
@@ -66,6 +67,11 @@
     R.manual = false;
     persist();
   }
+  /* Курьер уже развозит: после первой доставки порядок точек сам не меняется — ни от новой геопозиции, ни от новых
+     заказов (они встают в конец). Пересобирает только сам курьер. Замок снимается, когда всё развезено или через 10 часов */
+  var LOCK_MS = 10 * 3600 * 1000;
+  function locked() { return !!R.lock && Date.now() - R.lock < LOCK_MS; }
+  function autoSort() { if (!R.manual && !locked()) sortByDistance(); }
   function fmtKm(d) { return d < 1 ? Math.round(d * 1000 / 10) * 10 + " м" : d.toFixed(1).replace(".", ",") + " км"; }
 
   /* ── адреса → координаты (Nominatim через map.js), с кэшем ── */
@@ -93,11 +99,11 @@
           if (!g) return;
           if (p.custom) R.custom.forEach(function (c) { if (c.k === p.k) c.geo = g; });
           else if (R.edits[p.oid]) R.edits[p.oid].geo = g;
-          if (!R.manual) sortByDistance();
+          autoSort();
           persist(); softDraw();
         });
     });
-    return chain.then(function () { if (!R.manual) sortByDistance(); if (pendingDraw) { clearTimeout(pendingDraw); pendingDraw = null; } softDraw(); });
+    return chain.then(function () { autoSort(); if (pendingDraw) { clearTimeout(pendingDraw); pendingDraw = null; } softDraw(); });
   }
 
   var lastDraw = 0, pendingDraw = null;
@@ -137,7 +143,7 @@
     if (Date.now() - armed.at < 350) return;     // случайный двойной тап
     clearTimeout(armTimer); armed = { k: null, at: 0 };
     b.textContent = "Отправляю…"; b.disabled = true;
-    keepSeg = R.seg;                              // после отметки остаёмся в той же пачке
+    keepSeg = hereSeg = R.seg;                              // после отметки остаёмся в той же пачке
     C.onDone(p.oid);
   }
   function stopCard(p, i, total, ds, dp, rank) {
@@ -176,7 +182,7 @@
     var part = R.seg >= 0, a0 = part ? segs[R.seg][0] : 0, list = part ? all.slice(segs[R.seg][0], segs[R.seg][1]) : all;
     // старт пачки: для первой — выбранный старт, для следующих — последний адрес предыдущей
     var from = st0.geo, fromLabel = startLabel(), fromAddr = st0.addr;
-    if (segs && R.seg > 0) {
+    if (segs && R.seg > 0 && !(st0.auto && hereSeg === R.seg)) {
       for (var q = a0 - 1; q >= 0; q--) if (all[q].geo) { from = all[q].geo; fromLabel = "Конец пачки " + R.seg; fromAddr = all[q].addr; break; }
     }
     var st = from;
@@ -193,6 +199,7 @@
     var yl = yandexLink(list, from);
     var status = R.manual
       ? '<div class="rt__status is-manual"><span>✋ Порядок изменён вручную</span><button id="rtSort">Отсортировать заново</button></div>'
+      : locked() ? '<div class="rt__status"><span>🔒 Порядок сам не меняется. Новые заказы встают в конец. Пересобрать — кнопка «📍 Я здесь» под картой</span></div>'
       : '<div class="rt__status"><span>' + (R.mode === "chain"
         ? "🔗 Цепочкой: от старта каждый следующий адрес — ближайший к предыдущему"
         : "📏 От старта: сначала ближние, потом дальние") + "</span></div>";
@@ -210,8 +217,10 @@
       '<div class="ptabs ptabs--sm rt__mode"><button data-mode="far" aria-selected="' + (!R.manual && R.mode !== "chain") + '">По удалённости</button>' +
       '<button data-mode="chain" aria-selected="' + (!R.manual && R.mode === "chain") + '">Цепочкой (короче путь)</button></div>' + status + segBar +
       '<div class="rt__map" id="rtMap"></div>' +
-      '<div class="rt__start"><span class="rt__home">⌂</span><div><b>' + esc(fromLabel) + '</b><div class="muted small">' + esc(fromAddr || "") + "</div></div>" +
+      '<div class="rt__start"><span class="rt__home">⌂</span><div><b>' + esc(fromLabel) + '</b><div class="muted small">' + esc(fromAddr || "") + (from === st0.geo && st0.at ? " · " + hhmm(st0.at) : "") + "</div></div>" +
       (segs && R.seg > 0 ? "" : '<button class="rt__chg" id="rtStart">Изменить старт</button>') + "</div>" +
+      '<button class="pbtn pbtn--ghost rt__here" id="rtHere">' + HERE + "</button>" +
+      (geoOff && C.onDone ? '<p class="muted small rt__geo">Геопозиция для бота выключена, поэтому после доставки старт ставится на последний адрес. <button id="rtGeoOn">Включить</button></p>' : "") +
       (list.length ? list.map(function (p, i) {
         var ds = p.geo && st ? km(st, p.geo) : null, pg = null;
         for (var k = i - 1; k >= 0; k--) if (list[k].geo) { pg = list[k].geo; break; }
@@ -229,6 +238,7 @@
     window.scrollTo(0, keepScroll);
     drawMap(list, from, fromLabel, a0);
   }
+  function hhmm(t) { var d = new Date(t); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
   function plural(n, a, b, c) { var m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c); }
 
   function drawMap(list, from, fromLabel, a0) {
@@ -318,7 +328,7 @@
             R.edits[p.oid] = { addr: a, geo: g };
             if (C.onEditAddr) C.onEditAddr(p.oid, a, g);
           }
-          if (!R.manual) sortByDistance();
+          autoSort();
           persist(); close(); draw(); haptic("notify", "success");
           toast(g ? "Адрес обновлён" : "Адрес сохранён, но на карте не найден");
         });
@@ -343,6 +353,89 @@
       });
     });
   }
+  /* ── где курьер сейчас ──
+     cb(точка | null, причина). auto — без спроса после доставки: если доступ запрещён, не пристаём */
+  var HERE = "📍 Я здесь — пересобрать маршрут", geoOff = false, geoReq = 0, hereSeg = null;
+  function locMgr() {
+    var lm = C.tg && C.tg.LocationManager;
+    try { return lm && lm.init && (!C.tg.isVersionAtLeast || C.tg.isVersionAtLeast("8.0")) ? lm : null; } catch (e) { return null; }
+  }
+  function getGeo(auto, cb) {
+    var over = false, lm = locMgr(), started = false;
+    var timer = setTimeout(function () { fin(null, "timeout"); }, auto ? 60000 : 20000);   // при первом разе человек ещё читает запрос доступа
+    function fin(g, why, acc) { if (over) return; over = true; clearTimeout(timer); if (g) geoOff = false; else if (why === "denied") geoOff = true; cb(g, why, acc); }
+    function pt(lat, lon) { return [+(+lat).toFixed(6), +(+lon).toFixed(6)]; }
+    function nav() {
+      if (over) return;
+      if (!navigator.geolocation || (auto && geoOff)) return fin(null, geoOff ? "denied" : "none");
+      navigator.geolocation.getCurrentPosition(function (x) { fin(pt(x.coords.latitude, x.coords.longitude), "", x.coords.accuracy); },
+        function (e) { fin(null, e && e.code === 1 ? "denied" : "none"); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+    }
+    function ready() {
+      if (started || over) return;
+      started = true;
+      try {
+        if (!lm.isLocationAvailable) return nav();
+        if (lm.isAccessRequested && !lm.isAccessGranted) {
+          if (!auto) lm.openSettings();
+          return fin(null, "denied");
+        }
+        lm.getLocation(function (d) { if (d) fin(pt(d.latitude, d.longitude), "", d.horizontal_accuracy); else fin(null, "denied"); });
+      } catch (e) { nav(); }
+    }
+    if (!lm) return nav();
+    try {
+      if (lm.isInited) return ready();          // повторный init колбэк уже не вызывает
+      lm.init(ready);
+      setTimeout(function () { if (!started) { started = true; nav(); } }, 3000);
+    } catch (e) { started = true; nav(); }
+  }
+  /* сам курьер нажал «Я здесь»: новая точка старта И новая сортировка */
+  function here(b, then) {
+    var was = b.textContent;
+    b.textContent = "Определяю…"; b.disabled = true;
+    var id = ++geoReq;
+    getGeo(false, function (g, why) {
+      if (id !== geoReq) return;
+      b.textContent = was; b.disabled = false;
+      if (!g) { toast(why === "denied" ? "Разреши боту геопозицию в настройках и нажми ещё раз" : "Не получилось узнать место. Впиши адрес через «Изменить старт»"); return; }
+      setStart({ addr: placeName(g), geo: g, me: 1, at: Date.now() }, "Маршрут пересобран от того места, где ты сейчас");
+      if (then) then();
+    });
+  }
+  function setStart(st, msg) { geoReq++; R.start = st; R.base = null; R.want = 0; R.seg = -1; hereSeg = null; sortByDistance(); draw(); haptic("notify", "success"); toast(msg); }
+  function placeName(g) {
+    var best = null, bd = 0.15;
+    (R.start && R.start.geo && R.start.auto ? [R.start] : []).concat(allPoints()).forEach(function (p) { var d = p.geo && p.addr ? km(g, p.geo) : 9; if (d < bd) { bd = d; best = p.addr.replace(/^рядом: /, ""); } });
+    return best ? "рядом: " + best : "Моё место (" + g[0].toFixed(4) + ", " + g[1].toFixed(4) + ")";
+  }
+  /* Заказ доставлен: старт переезжает к курьеру, порядок точек НЕ трогаем.
+     Сразу ставим адрес, где он только что отдал заказ, а как придёт геопозиция — уточняем по ней */
+  function delivered(cfg, ids) {
+    quiet = true;
+    try {
+      open(cfg);
+      var done = allPoints().filter(function (p) { return p.oid && ids.indexOf(p.oid) >= 0; });
+      R.lock = R.want = Date.now();
+      if (!(R.start && R.start.auto)) R.base = R.start || null;      // вернём, когда этот развоз закончится
+      if (done.length === 1 && done[0].geo) R.start = { addr: done[0].addr, geo: done[0].geo, auto: 1, at: R.want };
+      persist();
+    } finally { quiet = false; }
+    follow();
+  }
+  function follow() {
+    var id = ++geoReq;
+    getGeo(true, function (g, why, acc) {
+      if (id !== geoReq || !R) return;
+      R.want = 0;
+      if (g && !(acc > 500)) R.start = { addr: placeName(g), geo: g, me: 1, auto: 1, at: Date.now() };   // грубую точку (по вышке) не берём
+      quiet = true;
+      try { persist(); } finally { quiet = false; }
+      if (!root || !root.isConnected) return;
+      if (popupOpen() || (document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) softDraw(); else draw();
+    });
+  }
+
   function startSheet() {
     var cur = R.start && R.start.geo && !R.start.me ? R.start.addr : "";
     sheet("<h3>Откуда начинаешь развозить</h3><p class=\"muted small\">Маршрут отсортируется от этой точки. Сейчас: " + esc(startLabel()) + "</p>" +
@@ -352,7 +445,7 @@
       (R.start && R.start.geo ? '<button class="pbtn pbtn--ghost" data-st="home">⌂ Вернуть точку выдачи</button>' : "") +
       '<button class="pbtn pbtn--ghost" data-x="1">Отмена</button></div>',
     function (w, close) {
-      function done(st, msg) { R.start = st; R.seg = -1; sortByDistance(); persist(); close(); draw(); haptic("notify", "success"); toast(msg); }
+      function done(st, msg) { close(); setStart(st, msg); }
       w.querySelector("form").addEventListener("submit", function (e) {
         e.preventDefault();
         var a = w.querySelector("#rsSAddr").value.trim();
@@ -367,24 +460,7 @@
         var b = e.target.closest("[data-st]");
         if (!b) return;
         if (b.dataset.st === "home") { done(null, "Маршрут от точки выдачи"); return; }
-        b.textContent = "Определяю…";
-        var ok = function (lat, lon) { done({ addr: "Моё место (" + lat.toFixed(4) + ", " + lon.toFixed(4) + ")", geo: [+lat.toFixed(6), +lon.toFixed(6)], me: 1 }, "Маршрут от того места, где ты сейчас"); };
-        var fail = function () { b.textContent = "📍 Где я сейчас"; toast("Не получилось узнать место — впиши адрес"); };
-        var lm = C.tg && C.tg.LocationManager;
-        if (lm && lm.init) {
-          try {
-            lm.init(function () {
-              if (!lm.isLocationAvailable) return navGeo();
-              lm.getLocation(function (d) { if (d) ok(d.latitude, d.longitude); else fail(); });
-            });
-            return;
-          } catch (x) {}
-        }
-        navGeo();
-        function navGeo() {
-          if (!navigator.geolocation) return fail();
-          navigator.geolocation.getCurrentPosition(function (pos) { ok(pos.coords.latitude, pos.coords.longitude); }, fail, { enableHighAccuracy: true, timeout: 12000 });
-        }
+        here(b, close);
       });
     });
   }
@@ -430,6 +506,13 @@
         return;
       }
       if (e.target.closest("#rtStart")) { startSheet(); return; }
+      var hb = e.target.closest("#rtHere");
+      if (hb) { here(hb); return; }
+      if (e.target.closest("#rtGeoOn")) {
+        var lm = locMgr();
+        try { if (!lm || !lm.isInited) throw 0; lm.openSettings(); } catch (x) { toast("Разреши геопозицию для Telegram в настройках телефона"); }
+        geoOff = false; return;
+      }
       var sg = e.target.closest("[data-seg]");
       if (sg) { R.seg = +sg.dataset.seg; draw(); haptic("select"); window.scrollTo(0, root.offsetTop); return; }
       var nav = e.target.closest("#rtNav");
@@ -464,7 +547,7 @@
         var k = "c" + Date.now().toString(36);
         R.custom.push({ k: k, addr: a, geo: g, label: lb });
         R.order.push(k);
-        if (!R.manual) sortByDistance();
+        autoSort();
         persist(); draw(); haptic("notify", "success");
         toast(g ? "Точка добавлена" : "Добавил, но на карте не нашёл — проверь адрес");
       });
@@ -485,13 +568,19 @@
     C = cfg;
     var st = load(stateKey(), {});
     R = { order: st.order || [], hidden: st.hidden || {}, custom: st.custom || [], edits: {}, manual: !!st.manual, mode: st.mode || "far",
-      start: st.start || null, seg: -1 };
+      start: st.start || null, base: st.base || null, lock: st.lock || 0, want: st.want || 0, seg: -1 };
     // правки адресов держим, только пока заказ ещё в списке и адрес в нём старый
     var live = {};
     C.points.forEach(function (p) { live[p.oid] = p; });
     Object.keys(st.edits || {}).forEach(function (oid) { if (live[oid] && live[oid].addr !== st.edits[oid].addr) R.edits[oid] = st.edits[oid]; });
+    // развоз закончен (или был вчера) — снова сортируем сами и от обычного старта
+    if (R.lock && (!locked() || !C.points.some(function (p) { return R.order.indexOf("o" + p.oid) >= 0; }))) {
+      if (R.start && R.start.auto) R.start = R.base;
+      R.lock = 0; R.base = null; R.want = 0;
+      var q = quiet; quiet = true; persist(); quiet = q;
+    }
     if (geoCache[C.start.addr]) { C.start.geo = geoCache[C.start.addr]; C.start.exact = true; }
-    if (!R.manual) sortByDistance();
+    autoSort();
   }
   function mount(el, cfg) {
     root = el;
@@ -500,6 +589,8 @@
     if (root.dataset.rtBound !== "1") { bind(); root.dataset.rtBound = "1"; }
     draw();
     fillGeo();
+    // окно закрылось сразу после отметки (нет прямой связи) — геопозицию берём при следующем открытии
+    if (R.want && Date.now() - R.want < 600000 && !geoReq) follow();
   }
   function refresh() { if (root && root.isConnected) draw(); }
 
@@ -509,5 +600,5 @@
     try { open(cfg); return oids(); } finally { quiet = false; }
   }
 
-  window.JRoute = { mount: mount, order: order, refresh: refresh, _sort: function () { sortByDistance(); draw(); } };
+  window.JRoute = { mount: mount, order: order, delivered: delivered, refresh: refresh, _sort: function () { sortByDistance(); draw(); } };
 })();
