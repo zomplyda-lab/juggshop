@@ -245,7 +245,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .tpod__sum{font:900 19px/1 var(--display)}
 .tpod--1 .tpod__sum{font-size:24px}
 #topList .tpod+.trow,#topList .tpod:last-of-type{margin-bottom:12px}
-.pf__cx{margin-top:10px;width:100%;height:38px;border-radius:10px;background:transparent;border:1px solid var(--line);color:#ff8f8f;font-weight:700;font-size:13px}
+.pf__cx{margin-top:10px;width:100%;height:44px;border-radius:10px;background:transparent;border:1px solid var(--line);color:#ff8f8f;font-weight:700;font-size:15px}
 .pf__cx:active{background:var(--plate-2)}
 
 /* общий поиск по вкусам */
@@ -587,6 +587,8 @@ html[data-theme="light"] .hero__logo,html[data-theme="light"] .gate__logo{mix-bl
 .pf__stats .pf__big b{font-size:38px;letter-spacing:-.03em}
 .pf__act{margin:12px 0 0;padding:12px 14px;border-radius:var(--r-m);background:var(--plate-2);border:1px solid var(--line);font-size:14px}
 .pf__h{margin:22px 0 8px;font:900 18px/1 var(--display)}
+.pf__h--act{margin-top:0}
+.pf__way{margin:8px 0 0}
 .pf__ord{padding:12px 0;border-bottom:1px solid var(--line)}
 .pf__ord.is-off{opacity:.5}
 .pf__ord-top{display:flex;align-items:center;gap:8px;font-size:14px}

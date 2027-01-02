@@ -831,7 +831,60 @@ def tell_customer(o, st):
             rm = keyboard_for(int(o["uid"]))  # свежая кнопка витрины — в профиле сразу новые цифры
         except Exception:
             rm = None
+    if st in ("taken", "new") and o["status"] in CUSTOMER_CANCELABLE:
+        return cancel_offer(o, text)
     safe("sendMessage", {"chat_id": o["uid"], "text": text, "parse_mode": "HTML", "reply_markup": rm})
+
+
+# ── отмена покупателем прямо из чата: кнопка всегда под самым свежим сообщением о заказе ──
+def cancel_kb(o, sure=False):
+    if sure:
+        return kb([[btn("❌ Да, отменить №%s" % o["id"], "Uy:%s" % o["id"])], [btn("← Нет, оставить", "Un:%s" % o["id"])]])
+    return kb([[btn("❌ Отменить заказ №%s" % o["id"], "Ux:%s" % o["id"])]])
+
+
+def cancel_offer(o, text, temp=False):
+    """Сообщение с кнопкой отмены. temp — подсказка, которую потом удаляем; у остальных убираем только кнопку."""
+    r = safe("sendMessage", {"chat_id": o["uid"], "text": text, "parse_mode": "HTML", "reply_markup": cancel_kb(o),
+                             "disable_notification": temp})
+    cancel_clear(o)
+    if r:
+        o["cxm"] = [[r["message_id"], 1 if temp else 0]]
+
+
+def cancel_clear(o):
+    """Убирает прежние кнопки отмены — в фоне, чтобы курьер не ждал, когда отмечает много заказов сразу."""
+    old, uid = o.pop("cxm", None) or [], o["uid"]
+
+    def run():
+        for mid, temp in old:
+            if not (temp and safe("deleteMessage", {"chat_id": uid, "message_id": mid})):
+                safe("editMessageReplyMarkup", {"chat_id": uid, "message_id": mid, "reply_markup": kb([])})
+    if old:
+        threading.Thread(target=run, daemon=True).start()
+
+
+def no_cancel_text(o):
+    """Почему заказ уже не отменить (простой текст) или пустая строка, если можно."""
+    if o["status"] in CUSTOMER_CANCELABLE:
+        return ""
+    if o["status"] == "delivering":
+        return "🚗 Курьер уже едет к тебе с заказом №%s — отменить его кнопкой нельзя. Напиши @%s." % (
+            o["id"], SHOP.get("pickup_contact", "Juug_shopp"))
+    return "Заказ №%s уже закрыт: %s." % (o["id"], STATUS.get(o["status"], o["status"]))
+
+
+def cancel_menu(uid):
+    """/cancel или «отменить» словами: каждый активный заказ — со своей кнопкой отмены."""
+    act = sorted((o for o in ORDERS["items"].values() if str(o.get("uid")) == str(uid) and o["status"] in ACTIVE), key=lambda o: o["id"])
+    if not act:
+        return send_keyboard(uid, "У тебя нет активных заказов — отменять нечего 🙂")
+    for o in act[-8:]:
+        why = no_cancel_text(o)
+        if why:
+            safe("sendMessage", {"chat_id": uid, "text": why})
+        else:
+            cancel_offer(o, "<b>Заказ №%s</b> от %s · %s\n%s" % (o["id"], o["date"], rub(int(o["total"])), esc(items_short(o, 200))))
 
 
 # ── очередь доставки: после каждой отметки «Доставлен» остальные клиенты курьера узнают свой номер ──
@@ -956,6 +1009,8 @@ def set_status(o, st, quiet=False):
     if st == "new":
         o["courier"] = None
     o["status"] = st
+    if st not in CUSTOMER_CANCELABLE:
+        cancel_clear(o)
     refresh_cards(o)
     if not quiet:
         tell_customer(o, st)
@@ -2112,6 +2167,24 @@ def handle_callback(cq):
     if data == "noop":
         return toast(cq["id"])
 
+    # ── покупатель отменяет свой заказ ──
+    if data[:3] in ("Ux:", "Uy:", "Un:"):
+        o = ORDERS["items"].get(data[3:])
+        if not o or str(o.get("uid")) != str(uid):
+            return toast(cq["id"], "Заказ не найден")
+        where = {"chat_id": uid, "message_id": msg.get("message_id")}
+        why = no_cancel_text(o)
+        if why:
+            if msg.get("message_id"):
+                safe("editMessageReplyMarkup", dict(where, reply_markup=kb([])))
+            return toast(cq["id"], why, True)
+        if data[:2] == "Uy":
+            toast(cq["id"], "Отменяю заказ №%s" % o["id"])
+            return customer_cancel(uid, o["id"])
+        if msg.get("message_id"):
+            safe("editMessageReplyMarkup", dict(where, reply_markup=cancel_kb(o, data[:2] == "Ux")))
+        return toast(cq["id"], "Точно отменить?" if data[:2] == "Ux" else "Заказ остаётся 👌")
+
     # старые кнопки магазина в чате больше не работают: всё в мини-аппе
     toast(cq["id"], "Магазин теперь открывается кнопкой «🛍 Витрина» внизу")
     welcome(uid)
@@ -2334,6 +2407,8 @@ def handle_webapp_order(m, u, uid, d):
         pass
     send_keyboard(uid, ("<b>🎉 Заказ №%s оформлен!</b>\n\n%s%s\n\nКурьер скоро свяжется с тобой. "
                         "Статус заказа будет приходить сюда." % (res["id"], res["summary"], note))[:4000])
+    if res["status"] in CUSTOMER_CANCELABLE:
+        cancel_offer(res, "Передумал? Заказ №%s можно отменить, пока курьер не выехал 👇" % res["id"], temp=True)
     persist()
     refresh_staff_keyboards("🆕 Новый заказ №%s — данные в панели обновлены." % res["id"], skip=uid)
 
@@ -2792,11 +2867,9 @@ def customer_cancel(uid, oid):
     o = ORDERS["items"].get(str(oid))
     if not o or str(o.get("uid")) != str(uid):
         return send_keyboard(uid, "Не нашёл такой заказ.")
-    if o["status"] == "delivering":
-        return send_keyboard(uid, "🚗 Курьер уже едет к тебе с заказом №%s — отменить его в витрине нельзя. Напиши @%s." % (
-            o["id"], SHOP.get("pickup_contact", "Juug_shopp")))
-    if o["status"] not in CUSTOMER_CANCELABLE:
-        return send_keyboard(uid, "Заказ №%s уже закрыт: %s." % (o["id"], STATUS.get(o["status"], o["status"])))
+    why = no_cancel_text(o)
+    if why:
+        return send_keyboard(uid, why)
     cur = o.get("courier")
     set_status(o, "canceled", quiet=True)
     persist()
@@ -3098,6 +3171,11 @@ def handle_message(m):
         persist()
         return
 
+    if text.startswith("/cancel") or re.search(r"отмен", text, re.I):
+        cancel_menu(uid)
+        persist()
+        return
+
     # любое другое сообщение — напоминаем, где магазин
     welcome(uid)
     persist()
@@ -3109,6 +3187,7 @@ def setup_bot():
     BOT_USERNAME = me.get("username", "")
     log("Бот запущен: @%s" % me["username"])
     safe("setMyCommands", {"commands": [{"command": "start", "description": "🛍 Открыть магазин"},
+                                        {"command": "cancel", "description": "❌ Отменить заказ"},
                                         {"command": "panel", "description": "🔄 Обновить кнопки"}]})
     safe("setMyDescription", {"description": SHOP.get(
         "bot_description",

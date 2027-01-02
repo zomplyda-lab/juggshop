@@ -288,6 +288,17 @@
     $("topList").innerHTML = html;
   }
 
+  /* активный заказ — первой строкой витрины: отсюда один шаг до отмены */
+  function activeOrders() { return ((S.D && S.D.me && S.D.me.h) || []).filter(function (r) { return r[4] !== "done" && r[4] !== "canceled"; }); }
+  function renderOrderTeaser() {
+    var act = activeOrders(), el = $("ordTeaser"), can = act.some(function (r) { return PF_CANCEL[r[4]]; });
+    el.hidden = !act.length;
+    if (!act.length) return;
+    el.innerHTML = '<span class="tt__cup" aria-hidden="true">📦</span><span class="tt__t"><b>' +
+      (act.length === 1 ? "Твой заказ №" + act[0][0] : "Твои заказы в работе · " + act.length) + "</b><small>" +
+      (can ? "Посмотреть или отменить" : "Курьер уже в пути") + '</small></span><span class="tt__go" aria-hidden="true">›</span>';
+  }
+
   /* ───── профиль покупателя ───── */
   var PF_ST = { "new": "Принят", "accepted": "Принят", "ready": "Собран", "taken": "Курьер взял", "delivering": "В пути",
     "done": "Доставлен", "canceled": "Отменён" };
@@ -305,11 +316,13 @@
     var html = '<div class="pf__hero"><div class="pf__ava">' + esc(name.charAt(0).toUpperCase()) + '</div><div><b>' + esc(name) + "</b><small class=\"muted\">" +
       (me.since ? "С нами с " + esc(me.since) : "Ещё без заказов") + "</small></div>" +
       (me.p ? '<button class="pf__place" data-pftop="1">🏆 ' + me.p + " место в " + MONTHS_PREP[topMonth()] + "</button>" : "") + "</div>";
+    var act = activeOrders();
+    if (act.length) html += '<h3 class="pf__h pf__h--act">Сейчас в работе</h3>' + act.map(orderRow).join("") + '<h3 class="pf__h">Покупки</h3>';
     html += '<div class="pf__stats"><div class="pf__big"><span class="muted">Заказал на</span><b class="chrome">' + rub(me.t) + "</b></div>" +
       "<div><b>" + me.q + "</b><span>" + plural3(me.q, "штука", "штуки", "штук") + "</span></div>" +
       "<div><b>" + me.c + "</b><span>" + plural3(me.c, "заказ", "заказа", "заказов") + "</span></div>" +
       "<div><b>" + (me.c ? rub(Math.round(me.t / me.c)) : "—") + "</b><span>средний чек</span></div></div>";
-    if (me.a) html += '<p class="pf__act">🛵 Сейчас в работе: <b>' + me.a + " " + plural3(me.a, "заказ", "заказа", "заказов") + "</b></p>";
+    if (me.a > act.length) html += '<p class="pf__act">🛵 Сейчас в работе: <b>' + me.a + " " + plural3(me.a, "заказ", "заказа", "заказов") + "</b></p>";
     var gs = me.gs || 30000;
     if (me.g || ghOpen) {
       html += '<div class="pf__gh is-open"><div class="pf__gh-t"><b>Тема «Гетто ЧБ»</b><span>Открыта — она твоя' +
@@ -322,14 +335,17 @@
         '<form class="pf__key" id="pfKey" autocomplete="off"><input id="pfKeyIn" placeholder="Есть ключ? GH-XXXX-XXXX" maxlength="12" autocapitalize="characters" spellcheck="false">' +
         '<button type="submit">Активировать</button></form></div>';
     }
-    html += '<h3 class="pf__h">История заказов</h3>' + ((me.h || []).length ? me.h.map(function (r) {
-      return '<div class="pf__ord' + (r[4] === "canceled" ? " is-off" : "") + '"><div class="pf__ord-top"><b>№' + r[0] + '</b><span class="muted">' + esc(r[1]) +
-        '</span><span class="pf__st pf__st--' + esc(r[4]) + '">' + (PF_ST[r[4]] || r[4]) + "</span></div>" +
-        '<div class="pf__ord-items">' + esc(r[5]) + '</div><div class="pf__ord-sum"><span class="muted">' + r[2] + " шт</span><b>" + rub(r[3]) + "</b></div>" +
-        (PF_CANCEL[r[4]] ? '<button class="pf__cx" data-pfcx="' + r[0] + '">Отменить заказ</button>' : "") + "</div>";
-    }).join("") : '<p class="empty">Заказов пока нет — самое время выбрать что-нибудь 🙂</p>');
+    var past = (me.h || []).filter(function (r) { return act.indexOf(r) < 0; });
+    html += '<h3 class="pf__h">История заказов</h3>' + (past.length ? past.map(orderRow).join("") : '<p class="empty">' + (act.length ? "Закрытых заказов пока нет." : "Заказов пока нет — самое время выбрать что-нибудь 🙂") + "</p>");
     html += '<p class="muted small pf__note">В сумму и штуки входят только доставленные заказы.</p>';
     el.innerHTML = html;
+  }
+  function orderRow(r) {
+    return '<div class="pf__ord' + (r[4] === "canceled" ? " is-off" : "") + '"><div class="pf__ord-top"><b>№' + r[0] + '</b><span class="muted">' + esc(r[1]) +
+        '</span><span class="pf__st pf__st--' + esc(r[4]) + '">' + (PF_ST[r[4]] || r[4]) + "</span></div>" +
+        '<div class="pf__ord-items">' + esc(r[5]) + '</div><div class="pf__ord-sum"><span class="muted">' + r[2] + " шт</span><b>" + rub(r[3]) + "</b></div>" +
+        (PF_CANCEL[r[4]] ? '<button class="pf__cx" data-pfcx="' + r[0] + '">❌ Отменить заказ</button>' :
+        r[4] === "delivering" ? '<p class="muted small pf__way">Курьер уже едет, кнопкой не отменить. Напиши @Juug_shopp</p>' : "") + "</div>";
   }
 
   function cancelOrder(oid) {
@@ -733,7 +749,7 @@
     if (view === "checkout") renderCheckout(); else Gyro.stop();
     if (view === "top") renderTop();
     if (view === "profile") renderProfile();
-    if (view === "shop") { renderChips(); renderGrid(); renderTopTeaser(); }
+    if (view === "shop") { renderChips(); renderGrid(); renderTopTeaser(); renderOrderTeaser(); }
     S.view = view;
     syncChrome();
   }
@@ -795,6 +811,7 @@
       if (c) openProduct(c.dataset.pid);
     });
     $("topTeaser").addEventListener("click", function () { haptic("impact", "light"); show("top"); });
+    $("ordTeaser").addEventListener("click", function () { haptic("impact", "light"); show("profile"); $("profile").scrollTop = 0; });
     $("pfBtn").addEventListener("click", function () { haptic("impact", "light"); show("profile"); });
     $("pfBody").addEventListener("click", function (e) {
       if (e.target.closest("[data-pftop]")) { haptic("select"); show("top"); return; }
