@@ -517,6 +517,12 @@ html[data-theme="light"] .hero__logo,html[data-theme="light"] .gate__logo{mix-bl
 .qrow{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-top:8px;border-radius:var(--r-m);background:var(--plate-2);border:1px solid var(--line);font-size:14px}
 .qrow span{flex:1}
 .qrow button{font-size:13px;color:var(--muted)}
+.banrow{padding:8px 8px 8px 12px}
+.banrow span{min-width:0;overflow-wrap:anywhere}
+.banrow small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.banrow .ban{flex:none;min-height:40px;max-width:150px;padding:0 12px;border-radius:10px;background:var(--plate);border:1px solid var(--line);color:var(--text);font-weight:600}
+.ocard__btns .ban{color:var(--soft)}
+.ocard__btns .ban.is-armed,.banrow .ban.is-armed{background:#c4373a;border-color:transparent;color:#fff}
 .tag-new{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--chrome);color:var(--ink);font-size:10px;font-weight:700;vertical-align:2px}
 
 /* ── маршрут курьера ── */

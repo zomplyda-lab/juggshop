@@ -80,6 +80,7 @@ STATE.setdefault("pr", {})        # pid -> {"p": цена за шт, "pk": це�
 STATE.setdefault("bc", {})        # admin uid -> черновик рассылки {"text", "photo"}
 STATE.setdefault("hp", [])        # товары из catalog.json, которые админ удалил из продажи (можно вернуть)
 STATE.setdefault("dl", {})        # pid -> стоимость доставки, ₽ (за заказ берётся самая большая из товаров в корзине)
+STATE.setdefault("ban", {})       # uid -> {"name", "un", "ph", "oid", "ts"} — кому закрыто оформление заказов
 STATE.setdefault("xv", {})        # pid -> новые вкусы, добавленные к товарам из catalog.json
 ORDERS = load_json(ORDERS_PATH, {"next": 1001, "items": {}})
 # заказы от прошлых версий бота — дописываем недостающие поля
@@ -185,6 +186,84 @@ def user(uid):
     u.setdefault("cart", [])
     u.setdefault("orders", [])
     return u
+
+
+# ── блокировка покупателей: по аккаунту Telegram и по номеру телефона из заказа ──
+BAN_TEXT = "Оформление заказов для вас недоступно."
+
+
+def phone_key(ph):
+    """Последние 10 цифр: +7…, 8… и пробелы — один и тот же номер. Не номер — пустая строка."""
+    d = re.sub(r"\D", "", str(ph or ""))[-10:]
+    return d if len(d) == 10 and len(set(d)) > 1 else ""
+
+
+def is_staff(uid):
+    return int(uid) in admins() or is_courier(uid)
+
+
+def is_banned(uid, phone=None):
+    if is_staff(uid):
+        return False
+    k = phone_key(phone)
+    return str(uid) in STATE["ban"] or bool(k and any(b.get("ph") == k for b in STATE["ban"].values()))
+
+
+def ban_by_order(o):
+    """Блокирует покупателя этого заказа. Сами заказы не трогает. Возвращает строку отчёта для админа."""
+    uid, name = str(o["uid"]), esc(o.get("name") or "Покупатель")
+    if is_staff(uid):
+        return "⚠️ %s — админ или курьер, заблокировать нельзя." % name
+    if uid in STATE["ban"]:
+        return "🚫 %s уже заблокирован." % name
+    STATE["ban"][uid] = {"name": o.get("name") or "", "un": o.get("username") or "", "ph": phone_key(o.get("phone")),
+                         "oid": o["id"], "ts": time.time()}
+    act = ["№%s" % x["id"] for x in ORDERS["items"].values() if str(x.get("uid")) == uid and x["status"] in ACTIVE]
+    return "🚫 %s заблокирован: заказать больше не сможет, рассылки не придут.%s" % (
+        name, ("\n⚠️ Ещё в работе: %s. Если везти не нужно — отмени." % ", ".join(act)) if act else "")
+
+
+def unban(uid):
+    b = STATE["ban"].pop(str(uid), None)
+    if not b:
+        return None
+    for x in STATE["ban"].values():          # второй аккаунт с тем же номером остаётся закрыт сам, но не держит этот
+        if b.get("ph") and x.get("ph") == b["ph"]:
+            x["ph"] = ""
+    return "✅ %s разблокирован и снова может заказывать." % esc(b.get("name") or "Покупатель")
+
+
+def ban_rows(limit=None):
+    """[[uid, имя, username, телефон, дата]] — новые сверху."""
+    rows = sorted(STATE["ban"].items(), key=lambda kv: -float(kv[1].get("ts") or 0))[:limit]
+    return [[int(u), (b.get("name") or "")[:20], (b.get("un") or "")[:32], b.get("ph") or "",
+             datetime.fromtimestamp(float(b.get("ts") or 0)).strftime("%d.%m")] for u, b in rows]
+
+
+def closed_rows(limit):
+    """Последние закрытые заказы, по одному на покупателя: заказа в списке уже нет, а заблокировать ещё можно."""
+    out, seen = [], set()
+    for o in sorted((o for o in ORDERS["items"].values() if o["status"] not in ACTIVE),
+                    key=lambda o: -float(o.get("done_ts") or o.get("cx_ts") or order_ts(o))):
+        uid = str(o.get("uid"))
+        if len(out) >= limit:
+            break
+        if uid in seen or uid in STATE["ban"] or is_staff(uid):
+            continue
+        seen.add(uid)
+        out.append([o["id"], (o.get("name") or "")[:20], 1 if o["status"] == "done" else 0, o["date"][:5]])
+    return out
+
+
+def ban_marks(rows):
+    """Какие из показанных заказов — от заблокированных."""
+    return [r[0] for r in rows if str(ORDERS["items"][str(r[0])].get("uid")) in STATE["ban"]]
+
+
+def audience(skip=None):
+    """Кому идут рассылки: все, кто писал боту, кроме заблокированных."""
+    return [int(k) for k in list(STATE["users"].keys())
+            if str(k).lstrip("-").isdigit() and int(k) != skip and (str(k) not in STATE["ban"] or is_staff(k))]
 
 
 def short_name(frm):
@@ -538,6 +617,8 @@ def check_stock(items):
 
 def place_order(uid, frm, items, co):
     """Создаёт заказ. Возвращает dict заказа или строку-ошибку."""
+    if is_banned(uid, co.get("phone")):
+        return BAN_TEXT
     lines = lines_of(items)
     if not lines:
         return "Корзина пустая."
@@ -869,6 +950,7 @@ def set_status(o, st, quiet=False):
     if st == "canceled":
         for it in o["items"]:
             change_stock(it["pid"], it["vi"], it["qty"])
+        o["cx_ts"] = time.time()
     if st == "done":
         o["done_ts"] = time.time()
     if st == "new":
@@ -1051,7 +1133,7 @@ def send_month_results(key):
         for a in admins():
             safe("sendMessage", {"chat_id": a, "text": "🏆 Итоги месяца: доставленных заказов не было, рассылку не делал."})
         return
-    targets = [int(k) for k in list(STATE["users"].keys()) if str(k).lstrip("-").isdigit()]
+    targets = audience()
 
     def run():
         ok = 0
@@ -1286,8 +1368,9 @@ def build_payload(role, uid, trim=0, part=None, keep=None, slim=0, paged=False):
         return courier_payload(uid, trim, part)
     if role == "a" and part:
         act = sorted((o for o in ORDERS["items"].values() if o["status"] in ACTIVE), key=lambda o: o["id"])
+        rows = [order_row_admin(o, known_base) for o in act[part[0]:part[1]]]
         return {"v": 2, "r": "a", "lt": 1, "cv": catalog_version(), "tm": datetime.now().month, "oc": len(act),
-                "o": [order_row_admin(o, known_base) for o in act[part[0]:part[1]]], "ch": [part[0], part[1], len(act)],
+                "o": rows, "bo": ban_marks(rows), "ch": [part[0], part[1], len(act)],
                 "cr": [[int(cu), c["name"][:20], 1 if c.get("on") else 0, 0, 0, 0] for cu, c in couriers().items()],
                 "rate": [PER_ITEM, SHIFT_FEE]}
     d = {"v": 2, "r": role, "cv": catalog_version(), "top": top_buyers(10), "tp": prizes(), "tm": datetime.now().month}
@@ -1330,6 +1413,10 @@ def build_payload(role, uid, trim=0, part=None, keep=None, slim=0, paged=False):
         off = page_off(uid, "a", len(act), keep) if paged else 0
         d["o"] = [order_row_admin(o, known_base if slim > 1 else known_full) for o in act[off:off + keep]]
         d["oc"] = len(act)
+        d["bo"] = ban_marks(d["o"])
+        d["bn"] = ban_rows((40, 15, 8)[slim])
+        d["bnc"] = len(STATE["ban"])
+        d["cl"] = closed_rows((10, 5, 3)[slim])
         d["uc"] = len(bc_targets(uid))
         if len(d["o"]) < len(act):
             if paged:
@@ -2233,6 +2320,8 @@ def handle_webapp_order(m, u, uid, d):
         ch = 0
     co["change"] = ch if (co["pay"] == "cash" and ch in (100, 200, 500, 1000, 2000, 5000)) else 0
     res = place_order(uid, m["from"], items, co)
+    if res == BAN_TEXT:
+        return send_keyboard(uid, "🚫 " + BAN_TEXT)
     if isinstance(res, str):
         send_keyboard(uid, "😔 " + esc(res) + "\nОткрой витрину заново — наличие обновится 👇")
         persist()
@@ -2337,6 +2426,15 @@ def handle_admin_batch(uid, d):
                 report.append("🧾 №%s: %s" % (o["id"], STATUS.get(o["status"])))
         except (Exception,):
             continue
+    # блокировка: по номеру заказа, разблокировка: по uid
+    for oid in (d.get("bl") or [])[:20]:
+        o = ORDERS["items"].get(str(oid))
+        if o:
+            report.append(ban_by_order(o))
+    for b in (d.get("ub") or [])[:20]:
+        line = unban(b)
+        if line:
+            report.append(line)
     # удаление позиций: добавленные вручную — насовсем, из основного каталога — убираем из продажи (можно вернуть)
     for pid in [str(x) for x in (d.get("dp") or [])]:
         if pid in PRODUCTS and not PRODUCTS[pid].get("custom") and pid not in STATE["hp"]:
@@ -2614,7 +2712,7 @@ def announce_product(pid, skip=None):
     STATE["announced"].append(pid)
     persist()
     text, fid = announce_text(pid), STATE["photo_fid"].get(pid)
-    targets = [int(k) for k in list(STATE["users"].keys()) if str(k).lstrip("-").isdigit() and int(k) != skip]
+    targets = audience(skip)
 
     def run():
         ok = 0
@@ -2636,7 +2734,7 @@ def announce_product(pid, skip=None):
 
 
 def bc_targets(skip=None):
-    return [int(k) for k in list(STATE["users"].keys()) if str(k).lstrip("-").isdigit() and int(k) != skip]
+    return audience(skip)
 
 
 def bc_kb():
@@ -2822,7 +2920,10 @@ def api_get(body):
         if time.time() - float(u.get("api_ok") or 0) > 3600:
             u["api_ok"] = int(time.time())
             persist()
-        return 200, {"ok": 1, "d": build_payload(role, uid)}
+        d = build_payload(role, uid)
+        if role == "a":                         # здесь длина не ограничена
+            d["bn"], d["cl"] = ban_rows(), closed_rows(30)
+        return 200, {"ok": 1, "d": d}
 
 
 class ApiHandler(BaseHTTPRequestHandler):

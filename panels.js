@@ -125,8 +125,51 @@
     var w = m10 === 1 && m100 !== 11 ? "изменение" : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "изменения" : "изменений");
     setCta(n ? "Сохранить · " + n + " " + w : "", adminSave);
   }
-  function adminSave() {
+  /* ── блокировка покупателя: уходит боту сразу, поэтому только со второго нажатия по той же кнопке ── */
+  var banArm = { key: null, at: 0, t: null };
+  function banLabel(key) { return key.charAt(0) === "u" ? "Разблокировать" : "🚫 Заблокировать" + (A.tab === "ban" ? "" : " покупателя"); }
+  function banBtn(key) {
+    var on = banArm.key === key;
+    return '<button class="ban' + (on ? " is-armed" : "") + '" data-ban="' + key + '">' + (on ? "Точно? Нажми ещё раз" : banLabel(key)) + "</button>";
+  }
+  function banOff() {
+    var b = banArm.key && root.querySelector('[data-ban="' + banArm.key + '"]');
+    clearTimeout(banArm.t); banArm.key = null;
+    if (b) { b.textContent = banLabel(b.dataset.ban); b.classList.remove("is-armed"); }
+  }
+  function banTap(b) {
+    var key = b.dataset.ban;
+    if (banArm.key !== key) {
+      banOff();
+      banArm = { key: key, at: Date.now(), t: setTimeout(banOff, 5000) };
+      b.textContent = "Точно? Нажми ещё раз"; b.classList.add("is-armed"); U.haptic("impact", "medium");
+      return;
+    }
+    if (Date.now() - banArm.at < 350) return;     // случайный двойной тап
+    banOff();
+    adminSave(key);
+  }
+  function adminBans() {
+    var bn = D.bn || [], cl = D.cl || [], n = D.bnc || bn.length;
+    var html = '<p class="muted small">Заблокированный не сможет оформить заказ ни с этого аккаунта, ни с другого, если укажет тот же телефон. ' +
+      "Рассылки ему не приходят. Уже оформленные заказы остаются — отмени их сам, если везти не нужно.</p>" +
+      '<h3 class="psec">Заблокированы' + (n ? " · " + n : "") + "</h3>";
+    html += bn.length ? bn.map(function (r) {
+      return '<div class="qrow banrow"><span><b>' + esc(r[1] || "Покупатель") + "</b>" + (r[2] ? " @" + esc(r[2]) : "") +
+        "<small>" + (r[3] ? "+7" + esc(r[3]) + " · " : "") + "с " + esc(r[4]) + "</small></span>" + banBtn("u" + r[0]) + "</div>";
+    }).join("") : '<p class="empty">Никто не заблокирован.</p>';
+    if (n > bn.length) html += '<p class="muted small">Показаны последние ' + bn.length + " из " + n + ".</p>";
+    if (cl.length) html += '<h3 class="psec">Недавние покупатели</h3><p class="muted small">Их заказы уже закрыты. У активных заказов кнопка блокировки — на самой карточке.</p>' +
+      cl.map(function (r) {
+        return '<div class="qrow banrow"><span><b>' + esc(r[1] || "Покупатель") + "</b><small>№" + r[0] + " · " + esc(r[3]) + " · " + (r[2] ? "доставлен" : "отменён") +
+          "</small></span>" + banBtn("o" + r[0]) + "</div>";
+      }).join("");
+    return html;
+  }
+  function adminSave(ban) {
     var o = { a: "adm", cv: S.catalogVersion };
+    if (typeof ban !== "string") ban = "";
+    if (ban) o[ban.charAt(0) === "u" ? "ub" : "bl"] = [+ban.slice(1)];
     var st = Object.keys(A.st).map(function (k) { var a = k.split("."); return [+a[0], +a[1], A.st[k]]; });
     if (st.length) o.s = st;
     var os = Object.keys(A.os).map(function (k) { return [+k, A.os[k]]; });
@@ -151,7 +194,7 @@
     if (A.nv.length) o.nv = A.nv;
     if (Object.keys(A.dl).length) o.dl = A.dl;
     if (A.ph) o.ph = A.ph;
-    send(o, A.nt.length ? "Клиент предупреждён" : "Изменения отправлены");
+    send(o, A.nt.length ? "Клиент предупреждён" : ban ? (o.ub ? "Покупатель разблокирован" : "Покупатель заблокирован") : "Изменения отправлены");
   }
   function courierNameA(uid) {
     var c = (D.cr || []).filter(function (x) { return x[0] === uid; })[0];
@@ -204,15 +247,16 @@
       return '<article class="ocard' + (changed ? " is-changed" : "") + '">' +
         '<div class="ocard__top"><b>№' + id + '</b><span class="muted">' + esc(r[8]) + '</span><span class="pill pill--' + STATUS_CLS[r[1]] + '">' + STATUS[r[1]] + "</span></div>" +
         '<div class="ocard__addr">📍 ' + esc(r[5] || "—") + gis(r[5]) + "</div>" +
-        '<div class="ocard__who">👤 ' + esc(r[7]) + " " + telLink(r[6]) + "</div>" +
+        '<div class="ocard__who">👤 ' + esc(r[7]) + " " + telLink(r[6]) + (banned(id) ? ' <span class="pill pill--cancel">🚫 заблокирован</span>' : "") + "</div>" +
         '<div class="ocard__items">' + esc(itemsText(r)) + "</div>" +
         '<div class="ocard__sum"><b class="chrome">' + rub(r[3]) + '</b><span class="muted">' + r[4] + " шт · " + payTag(r[10], r[11]) + "</span></div>" +
         '<div class="ocard__ctl"><label><span>Статус</span><select data-os="' + id + '">' + stOpts + '</select></label>' +
         '<label><span>Курьер</span><select data-oc="' + id + '">' + cOpts + "</select></label></div>" +
         '<div class="ocard__btns"><button data-ocx="' + id + '" aria-pressed="' + (st === "canceled") + '">' +
-        (st === "canceled" ? "✓ Будет отменён" : "❌ Отменить заказ") + "</button></div></article>";
+        (st === "canceled" ? "✓ Будет отменён" : "❌ Отменить заказ") + "</button>" + (D.bo && !banned(id) ? banBtn("o" + id) : "") + "</div></article>";
     }).join("");
   }
+  function banned(id) { return (D.bo || []).indexOf(id) >= 0; }
 
   function stockVal(pi, vi) {
     var k = pi + "." + vi;
@@ -482,7 +526,7 @@
     fetch(ap[0] + "/api/get", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ u: ap[1], e: ap[2], s: ap[3], m: "a" }) })
       .then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
         if (!r || !r.d) throw 0;
-        ["o", "oc", "qs", "cr", "st", "ap"].forEach(function (k) { D[k] = r.d[k]; });
+        ["o", "oc", "qs", "cr", "st", "ap", "bo", "bn", "bnc", "cl"].forEach(function (k) { D[k] = r.d[k]; });
         delete D.ch; delete D.pg; freshAt = new Date();
         if (A.tab === "queue" && !adminChanges()) { var y = window.scrollY; adminRender(); window.scrollTo(0, y); }
       }).catch(function () { btn.textContent = "Обновить"; window.JToast("Нет связи с сервером. Нажми «🔄 Обновить панель» в чате"); });
@@ -579,10 +623,10 @@
   function adminRender() {
     var n = (D.o || []).length;
     root.innerHTML = '<div class="phead"><div><h1>' + (D.lt ? "Заказы" : "Админка") + "</h1>" + '<p class="muted small">Данные на ' + stamp() + ". Обновить — кнопка «🔄 Обновить панель» в чате.</p></div></div>" +
-      oldBot() + chunkNote() + (D.ng ? '<p class="warn">Товары и наличие — в отдельной кнопке внизу чата. Нет её — нажми там «🔄 Обновить панель».</p>' : "") + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["queue", "Очередь"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]].filter(function (t) {
-        return !(t[0] === "queue" && !D.qs) && !(D.ng && /^(pick|stock|products)$/.test(t[0]));   // товары в эту кнопку не влезли
+      oldBot() + chunkNote() + (D.ng ? '<p class="warn">Товары и наличие — в отдельной кнопке внизу чата. Нет её — нажми там «🔄 Обновить панель».</p>' : "") + tabs(D.lt ? [["orders", "Заказы · " + n], ["route", "Маршрут · " + n]] : [["orders", "Заказы" + (D.oc ? " · " + D.oc : "")], ["route", "Маршрут"], ["queue", "Очередь"], ["pick", "Сборка"], ["stock", "Наличие"], ["products", "Товары"], ["couriers", "Курьеры"], ["ban", "🚫 Блокировка"], ["top", "🏆 Топ"], ["bc", "📣 Рассылка"], ["keys", "🔑 Ключи"], ["stats", "Итоги"]].filter(function (t) {
+        return !(t[0] === "queue" && !D.qs) && !(t[0] === "ban" && !D.bn) && !(D.ng && /^(pick|stock|products)$/.test(t[0]));   // товары в эту кнопку не влезли
       }), A.tab) +
-      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, queue: adminQueue, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
+      '<div class="pbody" id="pbody">' + ({ orders: adminOrders, route: adminRoute, queue: adminQueue, pick: adminPick, stock: adminStock, products: adminProducts, couriers: adminCouriers, ban: adminBans, top: adminTop, bc: adminBroadcast, keys: adminKeys, stats: adminStats }[A.tab])() + "</div>";
     adminSync();
     if (A.tab === "route") mountRoute("a", D.o);
     var at = root.querySelector('.ptabs [aria-selected="true"]');
@@ -638,6 +682,8 @@
       if (openLink(e)) return;
       var phb = e.target.closest("[data-ph]");
       if (phb) { A.ph = phb.dataset.ph; adminSave(); return; }
+      var bnb = e.target.closest("[data-ban]");
+      if (bnb) { banTap(bnb); return; }
       var pro = e.target.closest("[data-pro]");
       if (pro) { var pri = +pro.dataset.pro; A.prOpen = A.prOpen === pri ? null : pri; A.dlOpen = null; A.nvOpen = null; adminRender(); var pin = root.querySelector("[data-prf] input"); if (pin) { pin.focus(); pin.select(); } return; }
       var prx = e.target.closest("[data-prx]");
